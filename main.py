@@ -26,13 +26,17 @@ def get_reel_content() -> dict:
   )
   prompt = (
       "Write a 20-second Instagram Reel script in Hinglish about tech, AI, or"
-      " cybersecurity. Return ONLY valid JSON with keys: "
-      '"hook" (max 6 words), "voice" (40-50 words), "caption" (short caption'
-      " + 5 hashtags)."
+      " cybersecurity. Return ONLY valid single-line JSON with keys: "
+      '"hook" (max 6 words), "voice" (40-50 words, no newlines), "caption"'
+      ' (short caption + 5 hashtags, no newlines). Do not use unescaped double'
+      " quotes inside values."
   )
   res = requests.post(
       url,
-      json={"contents": [{"parts": [{"text": prompt}]}]},
+      json={
+          "contents": [{"parts": [{"text": prompt}]}],
+          "generationConfig": {"responseMimeType": "application/json"},
+      },
       timeout=30,
   ).json()
 
@@ -45,7 +49,18 @@ def get_reel_content() -> dict:
   end = raw_text.rfind("}") + 1
   if start == -1 or end == 0:
     raise RuntimeError(f"Invalid JSON returned by Gemini: {raw_text}")
-  return json.loads(raw_text[start:end])
+
+  json_str = raw_text[start:end]
+  try:
+    return json.loads(json_str)
+  except json.JSONDecodeError:
+    cleaned = json_str.replace("\r\n", " ").replace("\n", " ")
+    try:
+      return json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+      raise RuntimeError(
+          f"Invalid JSON returned by Gemini: {raw_text}"
+      ) from exc
 
 
 async def make_audio(text: str, path: str = "voice.mp3") -> None:
