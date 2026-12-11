@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 import edge_tts
 from moviepy.editor import AudioFileClip, ColorClip, CompositeVideoClip, TextClip
@@ -10,7 +11,7 @@ import requests
 def get_secret(name: str) -> str:
   val = os.environ.get(name, "").strip()
   if not val:
-    raise RuntimeError(f"Missing or empty GitHub secret: {name}")
+    raise RuntimeError(f"Missing or empty environment variable/secret: {name}")
   return val
 
 
@@ -21,8 +22,8 @@ IG_ACCESS_TOKEN = get_secret("IG_ACCESS_TOKEN")
 
 def get_reel_content() -> dict:
   url = (
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-      f"?key={GEMINI_API_KEY}"
+      "https://generativelanguage.googleapis.com/v1beta/models/"
+      f"gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
   )
   prompt = (
       "Write a 20-second Instagram Reel script in Hinglish about tech, AI, or"
@@ -125,67 +126,126 @@ def make_video(
   )
 
 
+def upload_to_github_release(path: str = "reel.mp4") -> str:
+  gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+  repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+  if not gh_token or not repo:
+    raise RuntimeError("GITHUB_TOKEN or GITHUB_REPOSITORY is missing")
+
+  headers = {
+      "Authorization": f"Bearer {gh_token}",
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+  }
+  tag = "latest-reel"
+  api_base = f"https://api.github.com/repos/{repo}"
+
+  rel_res = requests.get(
+      f"{api_base}/releases/tags/{tag}", headers=headers, timeout=30
+  )
+  if rel_res.status_code == 200:
+    release = rel_res.json()
+    for asset in release.get("assets", []):
+      if asset.get("name") == os.path.basename(path):
+        requests.delete(
+            f"{api_base}/releases/assets/{asset['id']}",
+            headers=headers,
+            timeout=30,
+        )
+  else:
+    create_res = requests.post(
+        f"{api_base}/releases",
+        headers=headers,
+        json={
+            "tag_name": tag,
+            "name": "Latest Automated Reel Asset",
+            "body": "Temporary hosting asset for Instagram Reels API.",
+            "draft": False,
+            "prerelease": False,
+        },
+        timeout=30,
+    )
+    if create_res.status_code not in (200, 201):
+      raise RuntimeError(
+          f"Release creation failed: {create_res.status_code} "
+          f"{create_res.text[:200]}"
+      )
+    release = create_res.json()
+
+  upload_url = release["upload_url"].split("{")[0]
+  filename = os.path.basename(path)
+  with open(path, "rb") as f:
+    up_res = requests.post(
+        upload_url,
+        params={"name": filename},
+        headers={
+            "Authorization": f"Bearer {gh_token}",
+            "Content-Type": "video/mp4",
+        },
+        data=f,
+        timeout=120,
+    )
+
+  if up_res.status_code not in (200, 201):
+    raise RuntimeError(
+        f"Asset upload failed: {up_res.status_code} {up_res.text[:200]}"
+    )
+
+  download_url = up_res.json().get("browser_download_url", "").strip()
+  if not download_url.startswith("https://"):
+    raise RuntimeError(f"Invalid browser_download_url: {up_res.text[:200]}")
+  return download_url
+
+
 def upload_video_free(path: str = "reel.mp4") -> str:
+  errors = []
+
+  try:
+    return upload_to_github_release(path)
+  except Exception as exc:
+    errors.append(f"GH Release: {exc}")
+
   headers = {
       "User-Agent": (
           "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
       ),
-      "Accept": "*/*",
   }
-  errors = []
 
-  # 1. Try Litterbox with explicit browser-like User-Agent
   try:
     with open(path, "rb") as f:
       res = requests.post(
-          "https://litterbox.catbox.moe/resources/internals/api.php",
-          data={"reqtype": "fileupload", "time": "1h"},
-          files={"fileToUpload": ("reel.mp4", f, "video/mp4")},
-          headers=headers,
-          timeout=60,
-      )
-    url = res.text.strip()
-    if res.status_code == 200 and url.startswith("https://"):
-      return url
-    errors.append(f"Litterbox ({res.status_code}): {url[:160]}")
-  except Exception as exc:
-    errors.append(f"Litterbox exc: {exc}")
-
-  # 2. Fallback: 0x0.st
-  try:
-    with open(path, "rb") as f:
-      res = requests.post(
-          "https://0x0.st",
+          "https://tmpfiles.org/api/v1/upload",
           files={"file": ("reel.mp4", f, "video/mp4")},
           headers=headers,
           timeout=60,
       )
-    url = res.text.strip()
-    if res.status_code == 200 and url.startswith("https://"):
-      return url
-    errors.append(f"0x0.st ({res.status_code}): {url[:160]}")
+    if res.status_code == 200:
+      page_url = res.json().get("data", {}).get("url", "")
+      if page_url:
+        direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/", 1)
+        if direct_url.startswith("https://"):
+          return direct_url
+    errors.append(f"tmpfiles ({res.status_code}): {res.text[:150]}")
   except Exception as exc:
-    errors.append(f"0x0.st exc: {exc}")
+    errors.append(f"tmpfiles exc: {exc}")
 
-  # 3. Fallback: catbox.moe permanent/direct host
   try:
     with open(path, "rb") as f:
-      res = requests.post(
-          "https://catbox.moe/user/api.php",
-          data={"reqtype": "fileupload"},
-          files={"fileToUpload": ("reel.mp4", f, "video/mp4")},
+      res = requests.put(
+          "https://bashupload.com/reel.mp4",
+          data=f,
           headers=headers,
           timeout=60,
       )
-    url = res.text.strip()
-    if res.status_code == 200 and url.startswith("https://"):
-      return url
-    errors.append(f"Catbox ({res.status_code}): {url[:160]}")
+    match = re.search(r"https://bashupload\.com/reel\.mp4\S*", res.text)
+    if res.status_code == 200 and match:
+      return match.group(0).strip()
+    errors.append(f"bashupload ({res.status_code}): {res.text[:150]}")
   except Exception as exc:
-    errors.append(f"Catbox exc: {exc}")
+    errors.append(f"bashupload exc: {exc}")
 
-  raise RuntimeError("Free video upload failed -> " + " | ".join(errors))
+  raise RuntimeError("Video upload failed -> " + " | ".join(errors))
 
 
 def post_reel(video_url: str, caption: str) -> None:
