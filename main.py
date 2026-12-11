@@ -89,6 +89,36 @@ def safe_text_size(
     return max(1, w), max(1, h)
 
 
+def safe_rounded_rectangle(
+    draw: ImageDraw.ImageDraw,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    radius: int = 10,
+    fill=None,
+    outline=None,
+    width: int = 1,
+) -> None:
+  left = int(min(x0, x1))
+  top = int(min(y0, y1))
+  right = int(max(x0, x1))
+  bottom = int(max(y0, y1))
+  if right <= left:
+    right = left + 1
+  if bottom <= top:
+    bottom = top + 1
+  max_r = max(1, min((right - left) // 2, (bottom - top) // 2))
+  r = max(1, min(int(radius), max_r))
+  draw.rounded_rectangle(
+      (left, top, right, bottom),
+      radius=r,
+      fill=fill,
+      outline=outline,
+      width=max(1, int(width)),
+  )
+
+
 def get_reel_content() -> dict:
   url = (
       "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -284,11 +314,15 @@ def build_popup_card(
   card = Image.new("RGBA", (base_w, base_h), (0, 0, 0, 0))
   cdraw = ImageDraw.Draw(card)
 
-  cdraw.rounded_rectangle(
-      (16, 18, base_w - 6, base_h - 4), radius=24, fill=(0, 0, 0, 115)
+  safe_rounded_rectangle(
+      cdraw, 16, 18, base_w - 6, base_h - 4, radius=24, fill=(0, 0, 0, 115)
   )
-  cdraw.rounded_rectangle(
-      (10, 10, base_w - 12, base_h - 10),
+  safe_rounded_rectangle(
+      cdraw,
+      10,
+      10,
+      base_w - 12,
+      base_h - 10,
       radius=24,
       fill=bg_rgba,
       outline=border_rgba,
@@ -329,7 +363,6 @@ def draw_expressive_character(
   head_cx = cx + int(math.sin(t * 1.8) * 4)
   head_cy = cy - 75 + nod
 
-  # Creator blazer / studio shirt
   draw.pieslice(
       (cx - 165, cy + 45, cx + 165, cy + 310),
       180,
@@ -341,7 +374,6 @@ def draw_expressive_character(
       fill=(217, 119, 6, 255),
   )
 
-  # Neck & head
   draw.rectangle(
       (head_cx - 28, head_cy + 58, head_cx + 28, cy + 72),
       fill=(214, 154, 116, 255),
@@ -353,7 +385,6 @@ def draw_expressive_character(
       width=2,
   )
 
-  # Hair
   draw.pieslice(
       (head_cx - 90, head_cy - 96, head_cx + 90, head_cy - 12),
       180,
@@ -361,7 +392,6 @@ def draw_expressive_character(
       fill=(28, 24, 22, 255),
   )
 
-  # Blinking eyes + expressive brows
   blink_cycle = t % 3.1
   is_blinking = blink_cycle > 3.02
   eye_y = head_cy - 8
@@ -370,12 +400,22 @@ def draw_expressive_character(
 
   brow_lift = -7 if excited and (int(t * 2) % 2 == 0) else -2
   draw.line(
-      (left_ex - 20, eye_y - 22 + brow_lift, left_ex + 16, eye_y - 26 + brow_lift),
+      (
+          left_ex - 20,
+          eye_y - 22 + brow_lift,
+          left_ex + 16,
+          eye_y - 26 + brow_lift,
+      ),
       fill=(28, 24, 22, 255),
       width=6,
   )
   draw.line(
-      (right_ex - 16, eye_y - 26 + brow_lift, right_ex + 20, eye_y - 22 + brow_lift),
+      (
+          right_ex - 16,
+          eye_y - 26 + brow_lift,
+          right_ex + 20,
+          eye_y - 22 + brow_lift,
+      ),
       fill=(28, 24, 22, 255),
       width=6,
   )
@@ -394,7 +434,8 @@ def draw_expressive_character(
   else:
     for ex in (left_ex, right_ex):
       draw.ellipse(
-          (ex - 16, eye_y - 16, ex + 16, eye_y + 16), fill=(255, 255, 255, 255)
+          (ex - 16, eye_y - 16, ex + 16, eye_y + 16),
+          fill=(255, 255, 255, 255),
       )
       draw.ellipse(
           (ex - 8, eye_y - 8, ex + 8, eye_y + 8), fill=(24, 24, 28, 255)
@@ -403,7 +444,6 @@ def draw_expressive_character(
           (ex - 4, eye_y - 10, ex + 2, eye_y - 4), fill=(251, 191, 36, 255)
       )
 
-  # Animated speaking / smiling mouth
   mouth_y = head_cy + 34
   talk_phase = abs(math.sin(t * 8.8))
   if talk_phase > 0.35:
@@ -429,17 +469,14 @@ def draw_expressive_character(
 def render_story_frame(
     data: dict, t: float, width: int = 1080, height: int = 1920
 ) -> np.ndarray:
-  # Warm-dark creative studio backdrop
   img = Image.new("RGB", (width, height), (20, 19, 17))
 
-  # Warm studio key-light glow
   glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
   gdraw = ImageDraw.Draw(glow)
   gdraw.ellipse((170, 720, 910, 1480), fill=(180, 115, 42, 65))
   glow = glow.filter(ImageFilter.GaussianBlur(72))
   img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
 
-  # Floating bokeh/dust particles
   p_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
   pdraw = ImageDraw.Draw(p_layer)
   rng = random.Random(77)
@@ -455,13 +492,10 @@ def render_story_frame(
   img = Image.alpha_composite(img.convert("RGBA"), p_layer).convert("RGB")
   draw = ImageDraw.Draw(img)
 
-  # Top progress bar
-  draw.rounded_rectangle(
-      (70, 120, width - 70, 129), radius=4, fill=(68, 62, 52)
-  )
+  safe_rounded_rectangle(draw, 70, 120, width - 70, 129, radius=4, fill=(68, 62, 52))
   progress_w = int(70 + (width - 140) * min(1.0, t / 20.0))
-  draw.rounded_rectangle(
-      (70, 120, max(85, progress_w), 129), radius=4, fill=(245, 185, 75)
+  safe_rounded_rectangle(
+      draw, 70, 120, max(85, progress_w), 129, radius=4, fill=(245, 185, 75)
   )
 
   tag_font = load_font(27, bold=True)
@@ -471,8 +505,7 @@ def render_story_frame(
   pop_sm_font = load_font(28, bold=True)
   pop_lg_font = load_font(44, bold=True)
 
-  # Header tags
-  draw.rounded_rectangle((70, 158, 285, 204), radius=8, fill=(46, 39, 28))
+  safe_rounded_rectangle(draw, 70, 158, 285, 204, radius=8, fill=(46, 39, 28))
   draw.text((88, 166), "AGENCY SPOTLIGHT", font=tag_font, fill=(251, 191, 36))
 
   series_str = data["series_tag"].upper()[:28]
@@ -484,15 +517,18 @@ def render_story_frame(
       fill=(228, 214, 186),
   )
 
-  # Top Pill CTA Badge
   pill_text = data["pill_cta"][:38]
   pw_txt, _ = safe_text_size(draw, pill_text, pill_font)
   pw = min(width - 110, pw_txt + 72)
   ph = 74
   px0 = (width - pw) // 2
   py0 = 232
-  draw.rounded_rectangle(
-      (px0, py0, px0 + pw, py0 + ph),
+  safe_rounded_rectangle(
+      draw,
+      px0,
+      py0,
+      px0 + pw,
+      py0 + ph,
       radius=ph // 2,
       fill=(232, 188, 104),
       outline=(254, 240, 195),
@@ -505,7 +541,6 @@ def render_story_frame(
       fill=(26, 22, 16),
   )
 
-  # Hook line
   hook_text = data["hook_main"][:30]
   hw, _ = safe_text_size(draw, hook_text, hook_font)
   bob = int(math.sin(t * 2.4) * 5)
@@ -516,23 +551,25 @@ def render_story_frame(
       fill=(252, 248, 240),
   )
 
-  # Creative Studio & Shoot Scene Panel
   panel_x0, panel_y0, panel_x1, panel_y1 = 140, 585, 940, 1525
-  draw.rounded_rectangle(
-      (panel_x0, panel_y0, panel_x1, panel_y1),
+  safe_rounded_rectangle(
+      draw,
+      panel_x0,
+      panel_y0,
+      panel_x1,
+      panel_y1,
       radius=24,
       fill=(42, 34, 27),
       outline=(104, 82, 58),
       width=3,
   )
 
-  # Studio signboard
   sign_text = data["desk_label"].upper()[:22]
   sw_txt, _ = safe_text_size(draw, sign_text, desk_font)
   sw = min(560, max(320, sw_txt + 64))
   sx0 = (width - sw) // 2
-  draw.rounded_rectangle(
-      (sx0, 628, sx0 + sw, 692), radius=12, fill=(180, 83, 9)
+  safe_rounded_rectangle(
+      draw, sx0, 628, sx0 + sw, 692, radius=12, fill=(180, 83, 9)
   )
   draw.text(
       (sx0 + (sw - sw_txt) // 2, 642),
@@ -541,33 +578,35 @@ def render_story_frame(
       fill=(255, 251, 235),
   )
 
-  # Studio shelf: camera, lens & growth chart
   draw.rectangle((205, 845, 875, 860), fill=(118, 86, 56))
-  # Camera body on left shelf
-  draw.rounded_rectangle(
-      (245, 765, 365, 845), radius=10, fill=(38, 42, 48)
+  safe_rounded_rectangle(draw, 245, 765, 365, 845, radius=10, fill=(38, 42, 48))
+  draw.ellipse(
+      (282, 782, 328, 828),
+      fill=(24, 28, 34),
+      outline=(245, 158, 11),
+      width=4,
   )
-  draw.ellipse((282, 782, 328, 828), fill=(24, 28, 34), outline=(245, 158, 11), width=4)
-  # Growth bars on right shelf
   for i in range(4):
-    bh = 26 + i * 16 + int(math.sin(t * 3 + i) * 5)
+    bh = max(12, 26 + i * 16 + int(math.sin(t * 3 + i) * 5))
     bx = 640 + i * 48
-    draw.rounded_rectangle(
-        (bx, 845 - bh, bx + 32, 845), radius=5, fill=(245, 158, 11)
+    safe_rounded_rectangle(
+        draw, bx, 845 - bh, bx + 32, 845, radius=5, fill=(245, 158, 11)
     )
 
-  # Expressive character
   img = draw_expressive_character(
       img, cx=width // 2 + 75, cy=1055, t=t, excited=True
   )
   draw = ImageDraw.Draw(img)
 
-  # Foreground creative desk
-  draw.rounded_rectangle(
-      (175, 1175, 905, 1212), radius=8, fill=(154, 110, 68)
+  safe_rounded_rectangle(
+      draw, 175, 1175, 905, 1212, radius=8, fill=(154, 110, 68)
   )
-  draw.rounded_rectangle(
-      (198, 1212, 882, 1495),
+  safe_rounded_rectangle(
+      draw,
+      198,
+      1212,
+      882,
+      1495,
       radius=14,
       fill=(112, 78, 46),
       outline=(86, 58, 34),
@@ -581,7 +620,6 @@ def render_story_frame(
       fill=(254, 243, 199),
   )
 
-  # Animated Popup 1 (Services showcase)
   s1 = popup_scale(t, start_t=0.35, end_t=6.2)
   p1 = build_popup_card(
       top_text=data["popup_1_top"],
@@ -594,7 +632,6 @@ def render_story_frame(
       tilt_deg=-6.5,
   )
 
-  # Animated Popup 2 (Website CTA)
   s2 = popup_scale(t, start_t=5.8, end_t=26.0)
   p2 = build_popup_card(
       top_text=data["popup_2_top"],
