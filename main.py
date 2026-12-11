@@ -97,28 +97,14 @@ def safe_json_response(resp: requests.Response, context: str) -> dict:
 
 
 def clean_narration_text(text: str) -> str:
-  cleaned = re.sub(r"[\r\n\t]+", " ", text or "")
-  cleaned = re.sub(r"\.\.\.+|…+|—+|–+", ", ", cleaned)
+  cleaned = re.sub(r"[\\r\\n\\t]+", " ", text or "")
+  cleaned = re.sub(r"\\.\\.\\.+|…+|—+|–+", ", ", cleaned)
   cleaned = re.sub(r"[*_`#]+", "", cleaned)
-  cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
-  cleaned = re.sub(r"\s+", " ", cleaned).strip()
+  cleaned = re.sub(r"\\s*,\\s*,+", ", ", cleaned)
+  cleaned = re.sub(r"\\s+", " ", cleaned).strip()
   if not cleaned:
     return (
-        "Posting every day but still not getting customers? Your business does not "
-        "need more random posts. It needs a clear social media strategy. "
-        "An outdated profile, inconsistent content, and weak engagement can make "
-        "people scroll past your business. ZORQEVIO helps you build a stronger "
-        "Instagram presence, starting with a profile makeover, a polished bio, "
-        "highlights, and a smart link setup. We plan your content, create scroll "
-        "stopping Reels, write engaging captions, choose relevant hashtags, and "
-        "help you stay consistent with a practical posting calendar. Every post "
-        "should have a purpose, whether that is building trust, starting a "
-        "conversation, or bringing customers closer to your business. And when "
-        "you are ready to grow beyond Instagram, we can also help with website "
-        "development, WhatsApp automation, CRM systems, and Google Business "
-        "Profile optimization. Stop guessing what to post next. Build your digital "
-        f"presence with ZORQEVIO. Follow @{IG_HANDLE} and visit {WEBSITE_URL}. "
-        "Let's make your online presence work smarter."
+        "Aap Instagram par roz post kar rahe ho, Reels bhi daal rahe ho, phir bhi customers nahi aa rahe? Toh problem posting ki quantity nahi, strategy ki ho sakti hai. Sirf content upload karne se brand grow nahi hota. Right content, strong branding aur consistency zaroori hai. ZORQEVIO aapke Instagram ko ek proper business profile banane mein help karta hai. Profile makeover, bio aur highlights setup, content planning, professional Reels editing, captions, hashtags aur smart posting calendar, sab ek hi jagah. Har post ka ek purpose hota hai, attention grab karna, trust build karna, aur audience ko customers banne ke closer lana. Aur growth sirf Instagram tak limited nahi. Website development, WhatsApp automation, CRM systems aur Google Business Profile optimization bhi available hai. Toh random posting band karo. Apne brand ko ek strong digital identity do. Follow karo @zorqevio.co, aur visit karo zorqevio.vercel.app. ZORQEVIO, your digital growth, all in one place."
     )
   return cleaned
 
@@ -213,40 +199,32 @@ def get_reel_content(run_seed: int) -> dict:
       f"gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
   )
   prompt = (
-      f"Create an approximately 70-second Instagram Reel for ZORQEVIO, "
-      f"a digital agency. The voiceover must be natural, fluent ENGLISH only. "
-      f"Target 150-160 spoken words so the finished narration is close to "
-      f"70 seconds at a clear, conversational pace.\n"
-      f"TOPIC: Social Media Management and Instagram Growth.\n"
-      f"OPENING HOOK: The first sentence must grab attention immediately. "
-      f"Use an original punchy hook such as the idea: 'Posting every day, "
-      f"but still getting no customers?' Do not copy it word for word.\n"
-      f"STORY FLOW: Start with the business owner's problem, explain why "
-      f"random posting is not a strategy, introduce ZORQEVIO, explain the "
-      f"solution, and finish with a memorable call to action.\n"
-      f"MAIN SERVICES: Profile makeover, bio and highlight optimization, "
-      f"content planning, professional Reels editing, captions, relevant "
-      f"hashtags, and a consistent posting strategy.\n"
-      f"ADDITIONAL SERVICES: Briefly mention website development, WhatsApp "
-      f"automation, CRM systems, and Google Business Profile optimization. "
-      f"Keep the main focus on social media management.\n"
-      f"STYLE: Short punchy sentences, confident but conversational, "
-      f"human-sounding, persuasive, clear transitions, no robotic wording, "
-      f"no exaggerated guarantees. Avoid ellipses and long dashes.\n"
-      f"Include Instagram handle '@{IG_HANDLE}' and website '{WEBSITE_URL}' "
-      f"naturally in the final call to action.\n"
-      f"Seed: {run_seed}.\n"
-      f"Return ONLY valid JSON with these exact keys:\n"
-      f'- "series_tag": short uppercase series title\n'
-      f'- "pill_cta": short CTA, maximum 34 characters\n'
-      f'- "hook_main": punchy visual headline, maximum 6 words\n'
-      f'- "services": array of exactly 4 objects with "title" (maximum 3 words) '
-      f'and "desc" (maximum 5 words), covering Profile Makeover, Content '
-      f'Planning, Reels Editing, and Posting Strategy\n'
-      f'- "voice": 150-160 words of natural English narration, one paragraph\n'
-      f'- "caption": English caption with a strong first line, @{IG_HANDLE}, '
-      f'{WEBSITE_URL}, four concise service bullets starting with ✅, a DM call '
-      f'to action, and 5 relevant hashtags. No unescaped double quotes.'
+      f"Create a 60-70 second Instagram Reel for ZORQEVIO. "
+      f"TOPIC MUST REMAIN: Social Media Management and Instagram Growth. "
+      f"Write the voiceover in natural spoken HINGLISH using Roman script "
+      f"(Hindi + everyday English), not formal Hindi and not English-only. "
+      f"Target 145-155 spoken words.\n"
+      f"VOICE STYLE: energetic Indian creator, confident, warm, expressive, "
+      f"quick natural conversational delivery. Use short connected phrases, "
+      f"natural contractions and varied sentence lengths. No robotic pauses, "
+      f"no slow motivational delivery, no repeated filler, no ellipses.\n"
+      f"HOOK: Open immediately with a relatable business-owner problem. "
+      f"Explain that random posting is not a strategy.\n"
+      f"MAIN SERVICES: Instagram profile makeover, bio and highlights setup, "
+      f"content planning, professional Reels editing, captions, hashtags, "
+      f"and a smart posting calendar. Briefly mention website development, "
+      f"WhatsApp automation, CRM and Google Business Profile optimization.\n"
+      f"BRAND: Mention ZORQEVIO, @{IG_HANDLE}, and {WEBSITE_URL} naturally "
+      f"in the CTA. Keep the main focus on social media management. "
+      f"No fake guarantees. Seed: {run_seed}.\n"
+      f"Return ONLY valid JSON with exact keys: "
+      f'"series_tag" (short uppercase tag), "pill_cta" (max 34 chars), '
+      f'"hook_main" (max 6 words), "services" (exactly 4 objects with '
+      f'"title" and "desc", covering Profile Makeover, Content Planning, '
+      f'Reels Editing, Posting Strategy), "voice" (145-155 words natural '
+      f'Hinglish in Roman script, one paragraph), and "caption" (Hinglish '
+      f'caption with @{IG_HANDLE}, {WEBSITE_URL}, 4 service bullets starting '
+      f'with ✅, DM CTA and 5 relevant hashtags). No unescaped double quotes.'
   )
   payload = {
       "contents": [{"parts": [{"text": prompt}]}],
@@ -295,18 +273,20 @@ def get_reel_content(run_seed: int) -> dict:
 
   voice = clean_narration_text(str(data.get("voice", "")))
   word_count = len(re.findall(r"\b[\w']+\b", voice))
-  print(f"Generated English narration: {word_count} words (target: 150-160 for ~70 seconds)")
+  print(f"Generated Hinglish narration: {word_count} words (target: 145-155 for 60-70 seconds)")
+  if not 140 <= word_count <= 165:
+    print("WARNING: narration word count is outside the preferred range.")
   caption = str(data.get("caption", "")).strip()
   if not caption:
     caption = (
-        f"Your business needs more than random posts. It needs a strategy. "
-        f"Build a stronger digital presence with ZORQEVIO.\n"
-        "✅ Instagram profile makeover and optimization\n"
-        "✅ Content planning, captions, and hashtags\n"
-        "✅ Professional Reels editing and creative content\n"
-        "✅ Consistent posting strategy and content calendar\n"
-        f"DM @{IG_HANDLE} to get started or visit {WEBSITE_URL}.\n"
-        "#Zorqevio #SocialMediaManagement #InstagramGrowth "
+        "Random posting nahi, smart social media strategy chahiye? 🚀\\n"
+        "ZORQEVIO helps your brand build a stronger digital presence.\\n"
+        "✅ Instagram profile makeover & optimization\\n"
+        "✅ Content planning, captions & hashtags\\n"
+        "✅ Professional Reels editing\\n"
+        "✅ Consistent posting strategy\\n"
+        f"DM @{IG_HANDLE} or visit {WEBSITE_URL}.\\n"
+        "#Zorqevio #InstagramGrowth #SocialMediaManagement "
         "#ContentStrategy #DigitalMarketing"
     )
 
@@ -347,8 +327,8 @@ def _valid_audio_file(path: str) -> bool:
 async def _try_edge_tts_once(text: str, voice: str, path: str) -> None:
   if os.path.exists(path):
     os.remove(path)
-  # Slightly slower delivery helps the 150-160 word script land near 70 seconds.
-  communicate = edge_tts.Communicate(text, voice, rate="-5%")
+  # Faster, lively conversational delivery; avoid the previous slow robotic pace.
+  communicate = edge_tts.Communicate(text, voice, rate="+8%")
   await asyncio.wait_for(communicate.save(path), timeout=60)
   if not _valid_audio_file(path):
     raise RuntimeError(f"Generated audio file is empty or too small: {path}")
@@ -624,200 +604,143 @@ def render_story_frame(
     width: int = 1080,
     height: int = 1920,
 ) -> np.ndarray:
-  img = Image.new("RGB", (width, height), style["bg_top"])
+  """Kinetic typography + cinematic 2.5D device scenes inspired by the supplied Reel."""
+  accent = (255, 91, 38)
+  white = (247, 244, 238)
+  muted = (154, 154, 160)
+  img = Image.new("RGB", (width, height), (8, 8, 11))
 
-  # Animated ambient glow
+  # Warm cinematic glow and subtle technical grid.
   glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-  gdraw = ImageDraw.Draw(glow)
-  gx = int(math.sin(t * 0.7) * 140)
-  gy = int(math.cos(t * 0.5) * 90)
-  gdraw.ellipse(
-      (160 + gx, 700 + gy, 920 + gx, 1480 + gy), fill=style["bg_glow"]
-  )
-  glow = glow.filter(ImageFilter.GaussianBlur(75))
+  gd = ImageDraw.Draw(glow)
+  drift = int(math.sin(t * 0.55) * 90)
+  gd.ellipse((210 + drift, 520, 1030 + drift, 1420), fill=(255, 76, 26, 65))
+  gd.ellipse((-330 - drift, 1180, 470 - drift, 1960), fill=(255, 104, 42, 28))
+  glow = glow.filter(ImageFilter.GaussianBlur(115))
   img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
+  d = ImageDraw.Draw(img)
+  for x in range(40, width, 90):
+    d.line((x, 0, x, height), fill=(18, 19, 23), width=1)
+  for y in range(260, height, 110):
+    d.line((0, y, width, y), fill=(15, 16, 20), width=1)
 
-  # Animated floating particles
-  p_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-  pdraw = ImageDraw.Draw(p_layer)
-  rng = random.Random(run_seed)
-  for idx in range(28):
-    px = rng.randint(60, width - 60)
-    py_base = rng.randint(140, height - 160)
-    py = int((py_base - t * (18 + (idx % 4) * 7)) % (height - 180)) + 90
-    r = 2 + (idx % 3)
-    alpha_val = 80 + (idx % 4) * 28
-    pdraw.ellipse(
-        (px - r, py - r, px + r, py + r), fill=style["accent"] + (alpha_val,)
-    )
-  img = Image.alpha_composite(img.convert("RGBA"), p_layer).convert("RGB")
-  draw = ImageDraw.Draw(img)
+  # Header / timeline.
+  d.text((62, 68), "ZORQEVIO  /  SOCIAL GROWTH", font=load_font(25), fill=(215, 211, 205))
+  d.text((width - 190, 68), f"{int(t // 1):02d} / {int(duration):02d}", font=load_font(23), fill=muted)
+  safe_rounded_rectangle(d, 62, 119, width - 62, 128, 4, fill=(48, 47, 49))
+  safe_rounded_rectangle(d, 62, 119, 62 + int((width - 124) * min(1, t / max(duration, 1))), 128, 4, fill=accent)
 
-  # Top progress bar
-  safe_rounded_rectangle(draw, 70, 115, width - 70, 124, radius=4, fill=(65, 62, 56))
-  progress_w = int(70 + (width - 140) * min(1.0, t / max(0.1, duration)))
-  safe_rounded_rectangle(
-      draw, 70, 115, max(85, progress_w), 124, radius=4, fill=style["accent"]
-  )
+  # Scene timing: rapid but readable visual chapters.
+  scene = min(5, int((t / max(duration, 0.1)) * 6))
+  phase = (t / max(duration, 0.1)) * 6 - scene
+  ease = 1 - (1 - min(1, max(0, phase))) ** 3
+  headlines = [
+      ("POST KAR RAHE HO?", "CUSTOMERS KYUN NAHI?"),
+      ("RANDOM POSTS", "GROWTH NAHI DETE"),
+      ("BUILD A STRONG", "INSTAGRAM BRAND"),
+      ("CONTENT JO", "CONNECT KARE"),
+      ("ONE PLACE.", "COMPLETE GROWTH."),
+      ("YOUR BRAND.", "OUR STRATEGY."),
+  ]
+  sublines = [
+      "Views aa rahe hain, enquiries nahi?",
+      "Aapko chahiye strategy, sirf uploads nahi.",
+      "Profile makeover  /  Bio  /  Highlights",
+      "Reels  /  Captions  /  Hashtags  /  Calendar",
+      "Website  /  WhatsApp Automation  /  CRM",
+      "@zorqevio.co  •  zorqevio.vercel.app",
+  ]
+  line1, line2 = headlines[scene]
+  yoff = int((1 - ease) * 55)
+  d.text((62, 205 + yoff), line1, font=fit_font(d, line1, 76, width - 124), fill=white)
+  d.text((62, 300 + yoff), line2, font=fit_font(d, line2, 83, width - 124), fill=accent)
+  d.text((66, 415), sublines[scene], font=fit_font(d, sublines[scene], 30, width - 130), fill=(208, 205, 199))
 
-  tag_font = load_font(26)
-  pill_font = load_font(31)
-  hook_font = load_font(66)
-  sec_title_font = load_font(42)
-  sec_desc_font = load_font(30)
-  footer_font = load_font(32)
+  # Floating 3D-style device stage: perspective laptop + tilted phone.
+  # Draw blurred shadow first for depth.
+  shadow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+  sd = ImageDraw.Draw(shadow)
+  sd.ellipse((130, 1310, 1000, 1600), fill=(0, 0, 0, 190))
+  shadow = shadow.filter(ImageFilter.GaussianBlur(48))
+  img = Image.alpha_composite(img.convert("RGBA"), shadow).convert("RGB")
+  d = ImageDraw.Draw(img)
 
-  # Header badge + IG handle
-  badge = f"@{IG_HANDLE}"
-  badge_w, _ = safe_text_size(draw, badge, tag_font)
-  safe_rounded_rectangle(
-      draw, 70, 152, 108 + badge_w, 198, radius=8, fill=(38, 42, 50)
-  )
-  draw_text(draw, (89, 160), badge, tag_font, style["accent"])
+  bob = int(math.sin(t * 2.2) * 18)
+  # Laptop body, side thickness and screen.
+  screen = [(155, 700 + bob), (825, 655 + bob), (900, 1110 + bob), (205, 1165 + bob)]
+  d.polygon([(x + 18, y + 28) for x, y in screen], fill=(7, 7, 9), outline=(92, 93, 101))
+  d.polygon(screen, fill=(28, 30, 36), outline=(184, 184, 190), width=5)
+  inner = [(185, 735 + bob), (795, 695 + bob), (852, 1072 + bob), (230, 1118 + bob)]
+  d.polygon(inner, fill=(12, 14, 19), outline=(73, 76, 84), width=3)
+  # Screen content changes by scene.
+  if scene in (0, 1, 2, 3):
+    d.text((255, 770 + bob), "INSTAGRAM  /  BUSINESS", font=load_font(22), fill=(180, 181, 190))
+    safe_rounded_rectangle(d, 255, 820 + bob, 740, 895 + bob, 12, fill=(34, 37, 46), outline=(78, 80, 88), width=2)
+    d.ellipse((280, 837 + bob, 330, 887 + bob), fill=accent)
+    d.text((350, 837 + bob), "YOUR BRAND", font=load_font(27), fill=white)
+    # Content tiles.
+    for i in range(3):
+      x = 255 + i * 165
+      safe_rounded_rectangle(d, x, 930 + bob, x + 145, 1050 + bob, 8,
+                             fill=[(84, 39, 30), (39, 43, 56), (93, 48, 28)][i])
+      d.rectangle((x + 13, 947 + bob, x + 132, 962 + bob), fill=accent if i == 0 else (170, 170, 177))
+      d.rectangle((x + 13, 980 + bob, x + 105, 989 + bob), fill=(115, 116, 125))
+  else:
+    d.text((260, 775 + bob), "ZORQEVIO  /  DIGITAL HUB", font=load_font(24), fill=accent)
+    d.text((260, 850 + bob), "WEBSITE  •  CRM", font=load_font(38), fill=white)
+    d.text((260, 915 + bob), "WHATSAPP AUTOMATION", font=load_font(28), fill=(190, 190, 197))
+    for i in range(4):
+      safe_rounded_rectangle(d, 260 + i * 125, 985 + bob, 360 + i * 125, 1035 + bob,
+                             10, fill=(39, 42, 50), outline=accent, width=2)
+  # Laptop keyboard/base in perspective.
+  base = [(205, 1165 + bob), (900, 1110 + bob), (1000, 1190 + bob), (300, 1260 + bob)]
+  d.polygon(base, fill=(108, 111, 120), outline=(204, 204, 209), width=3)
+  d.polygon([(270, 1175 + bob), (860, 1128 + bob), (930, 1180 + bob), (340, 1235 + bob)],
+            fill=(48, 50, 57))
+  d.line((440, 1202 + bob, 720, 1180 + bob), fill=(130, 132, 140), width=4)
 
-  series_str = data["series_tag"].upper()[:28]
-  series_font = fit_font(draw, series_str, 26, width - 70 - 130 - badge_w)
-  stw, _ = safe_text_size(draw, series_str, series_font)
-  draw_text(
-      draw,
-      (width - 70 - stw, 160),
-      series_str,
-      font=series_font,
-      fill=(228, 220, 205),
-  )
+  # 3D phone floating on the right/left with rotating tilt illusion.
+  px = 735 if scene % 2 == 0 else 115
+  py = 1040 - bob
+  phone = [(px + 35, py - 35), (px + 250, py - 5), (px + 220, py + 420), (px, py + 380)]
+  d.polygon([(x + 16, y + 20) for x, y in phone], fill=(0, 0, 0))
+  d.polygon(phone, fill=(27, 28, 32), outline=(214, 214, 220), width=5)
+  inner_phone = [(px + 52, py + 2), (px + 230, py + 25), (px + 205, py + 350), (px + 22, py + 330)]
+  d.polygon(inner_phone, fill=(12, 13, 17))
+  d.rounded_rectangle((px + 105, py + 12, px + 172, py + 22), radius=5, fill=(70, 72, 78))
+  d.text((px + 72, py + 70), "ZQ", font=load_font(48), fill=accent)
+  d.text((px + 62, py + 140), "GROW", font=load_font(28), fill=white)
+  d.text((px + 62, py + 183), "YOUR", font=load_font(28), fill=white)
+  d.text((px + 62, py + 226), "BRAND", font=load_font(28), fill=accent)
+  # Growth chart / 3D bars.
+  chart_y = 1580 + int(math.sin(t * 2.7) * 8)
+  for i, h in enumerate((72, 115, 165, 225)):
+    x = 160 + i * 78
+    d.polygon([(x, chart_y), (x + 36, chart_y - 13), (x + 36, chart_y - h - 13), (x, chart_y - h)],
+              fill=(160, 55, 31))
+    d.polygon([(x + 36, chart_y - 13), (x + 54, chart_y - 25), (x + 54, chart_y - h - 25), (x + 36, chart_y - h - 13)],
+              fill=(255, 105, 53))
+  d.line((150, 1570, 500, 1320), fill=accent, width=7)
+  d.polygon([(500, 1320), (468, 1328), (489, 1350)], fill=accent)
 
-  # Top pill CTA
-  pill_text = data["pill_cta"][:38]
-  pw_txt, _ = safe_text_size(draw, pill_text, pill_font)
-  pw = min(width - 110, pw_txt + 70)
-  ph = 70
-  px0 = (width - pw) // 2
-  py0 = 222
-  safe_rounded_rectangle(
-      draw,
-      px0,
-      py0,
-      px0 + pw,
-      py0 + ph,
-      radius=ph // 2,
-      fill=style["accent"],
-      outline=(255, 250, 235),
-      width=2,
-  )
-  draw_text(
-      draw,
-      (px0 + (pw - pw_txt) // 2, py0 + 15),
-      pill_text,
-      font=pill_font,
-      fill=(20, 22, 26),
-  )
+  # Bottom caption strip with a quick kinetic CTA.
+  safe_rounded_rectangle(d, 62, 1690, width - 62, 1800, 20,
+                         fill=(23, 24, 29), outline=(89, 52, 42), width=2)
+  footer = ["STOP POSTING RANDOMLY.", "STRATEGY FIRST.", "MAKE YOUR PROFILE WORK.",
+            "CONTENT WITH A PURPOSE.", "ALL YOUR DIGITAL TOOLS.", "LET'S GROW TOGETHER."]
+  ftxt = footer[scene]
+  d.text((92, 1720), ftxt, font=fit_font(d, ftxt, 38, width - 180), fill=white)
+  d.text((92, 1770), f"@{IG_HANDLE}   |   {WEBSITE_URL}", font=load_font(25), fill=accent)
 
-  # Hook headline
-  hook_text = data["hook_main"][:36]
-  hook_font = fit_font(draw, hook_text, 64, width - 80)
-  hw, _ = safe_text_size(draw, hook_text, hook_font)
-  bob = int(math.sin(t * 2.4) * 5)
-  draw_text(
-      draw,
-      (max(40, (width - hw) // 2), 328 + bob),
-      hook_text,
-      font=hook_font,
-      fill=(252, 248, 240),
-  )
-
-  # Main animated services stage (4 cards highlighting services one by one)
-  services = data["services"]
-  active_idx = int((t / max(0.1, duration)) * len(services)) % len(services)
-
-  for idx, srv in enumerate(services):
-    card_top = 465 + idx * 245
-    is_active = idx == active_idx
-    pulse = int(math.sin(t * 5.0) * 6) if is_active else 0
-    cx0 = 90 - pulse
-    cx1 = width - 90 + pulse
-    cy1 = card_top + 210
-
-    bg_col = (44, 50, 62) if is_active else (28, 30, 36)
-    border_col = style["accent"] if is_active else (72, 76, 86)
-    safe_rounded_rectangle(
-        draw,
-        cx0,
-        card_top,
-        cx1,
-        cy1,
-        radius=20,
-        fill=bg_col,
-        outline=border_col,
-        width=3 if is_active else 2,
-    )
-
-    # Number badge
-    num_badge = f"0{idx + 1}"
-    safe_rounded_rectangle(
-        draw,
-        cx0 + 26,
-        card_top + 28,
-        cx0 + 96,
-        card_top + 82,
-        radius=12,
-        fill=style["accent"] if is_active else (55, 60, 72),
-    )
-    draw_text(
-        draw,
-        (cx0 + 38, card_top + 36),
-        num_badge,
-        tag_font,
-        (20, 22, 26) if is_active else (220, 224, 232),
-    )
-
-    title_str = srv["title"]
-    desc_str = srv["desc"]
-    t_font = fit_font(draw, title_str, 42, (cx1 - cx0) - 160)
-    draw_text(
-        draw,
-        (cx0 + 118, card_top + 28),
-        title_str,
-        font=t_font,
-        fill=(255, 255, 255) if is_active else (210, 214, 222),
-    )
-    draw_text(
-        draw,
-        (cx0 + 118, card_top + 102),
-        desc_str,
-        font=sec_desc_font,
-        fill=style["accent"] if is_active else (165, 170, 180),
-    )
-
-  # Intermittent character (appears only in specific windows + time-to-time lip-sync)
-  vis = character_visibility_factor(t, duration)
-  lip_open = lip_openness_at(t, envelope, step, vis)
-  img = draw_expressive_character(
-      img,
-      cx=width - 210,
-      cy=1635,
-      t=t,
-      lip_open=lip_open,
-      style=style,
-      vis=vis,
-  )
-  draw = ImageDraw.Draw(img)
-
-  # Bottom handle + website bar
-  safe_rounded_rectangle(
-      draw, 90, 1735, width - 90, 1825, radius=18, fill=(32, 35, 42), outline=style["accent"], width=2
-  )
-  bottom_txt = f"@{IG_HANDLE}  •  {WEBSITE_URL}"
-  b_font = fit_font(draw, bottom_txt, 32, width - 220)
-  bw, _ = safe_text_size(draw, bottom_txt, b_font)
-  draw_text(
-      draw,
-      ((width - bw) // 2, 1762),
-      bottom_txt,
-      font=b_font,
-      fill=(254, 243, 199),
-  )
-
-  return np.array(img.convert("RGB"))
+  # Gentle camera push-in and subtle grain-like particles.
+  arr = np.asarray(img.convert("RGB"))
+  zoom = 1.0 + 0.012 * math.sin(t * 1.1)
+  if zoom != 1.0:
+    nw, nh = int(width * zoom), int(height * zoom)
+    frame = Image.fromarray(arr).resize((nw, nh), Image.Resampling.LANCZOS)
+    left, top = (nw - width) // 2, (nh - height) // 2
+    arr = np.asarray(frame.crop((left, top, left + width, top + height)))
+  return arr
 
 
 def cleanup_temp_files() -> None:
@@ -1010,6 +933,9 @@ def main() -> None:
   style = CHARACTER_STYLES[run_seed % len(CHARACTER_STYLES)]
   data = get_reel_content(run_seed)
   asyncio.run(make_audio(data["voice"]))
+  narration_audio = AudioFileClip("voice.mp3")
+  print(f"Final narration audio duration: {narration_audio.duration:.2f} seconds")
+  narration_audio.close()
   make_video(data, style=style, run_seed=run_seed)
   url = upload_to_github_release("reel.mp4")
   post_reel(url, data["caption"])
