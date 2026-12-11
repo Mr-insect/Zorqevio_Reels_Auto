@@ -54,39 +54,57 @@ def clean_narration_text(text: str) -> str:
   return cleaned
 
 
-def load_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
-  font_paths = [
-      (
-          "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf"
-          if bold
-          else "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"
-      ),
-      (
-          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-          if bold
-          else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-      ),
-      "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-      "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-  ]
+def load_font(size: int, devanagari: bool = False) -> ImageFont.ImageFont:
+  noto = "/usr/share/fonts/truetype/noto"
+  dejavu = "/usr/share/fonts/truetype/dejavu"
+  font_paths = [f"{noto}/NotoSans-Bold.ttf", f"{dejavu}/DejaVuSans-Bold.ttf"]
+  if devanagari:
+    font_paths.insert(0, f"{noto}/NotoSansDevanagari-Bold.ttf")
   for path in font_paths:
     if os.path.exists(path):
-      try:
-        return ImageFont.truetype(path, size=size)
-      except Exception:
-        continue
-  return ImageFont.load_default()
+      return ImageFont.truetype(path, size=size)
+  return ImageFont.load_default(size=size)
+
+
+def split_runs(text: str, font: ImageFont.ImageFont) -> list:
+  # Hindi aur English ke liye alag font chahiye, isliye text ko tukdon me todo
+  parts = re.findall(r"[\u0900-\u097F]+(?: +[\u0900-\u097F]+)*|[^\u0900-\u097F]+", text)
+  hindi_font = load_font(int(font.size), devanagari=True)
+  return [
+      (part, hindi_font if "\u0900" <= part[0] <= "\u097F" else font)
+      for part in parts
+  ]
 
 
 def safe_text_size(
     draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont
 ) -> tuple[int, int]:
-  try:
-    bbox = draw.textbbox((0, 0), text, font=font)
-    return max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
-  except Exception:
-    w, h = draw.textsize(text, font=font)
-    return max(1, w), max(1, h)
+  width = sum(draw.textlength(part, font=f) for part, f in split_runs(text, font))
+  return max(1, int(width)), int(font.size)
+
+
+def draw_text(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[float, float],
+    text: str,
+    font: ImageFont.ImageFont,
+    fill,
+) -> None:
+  x, y = xy
+  baseline = y + font.size
+  for part, f in split_runs(text, font):
+    draw.text((x, baseline), part, font=f, fill=fill, anchor="ls")
+    x += draw.textlength(part, font=f)
+
+
+def fit_font(
+    draw: ImageDraw.ImageDraw, text: str, size: int, max_width: int
+) -> ImageFont.ImageFont:
+  font = load_font(size)
+  while size > 18 and safe_text_size(draw, text, font)[0] > max_width:
+    size -= 2
+    font = load_font(size)
+  return font
 
 
 def safe_rounded_rectangle(
@@ -331,16 +349,19 @@ def build_popup_card(
 
   t_str = top_text.upper()[:18]
   m_str = main_text[:24]
+  main_font = fit_font(cdraw, m_str, int(main_font.size), base_w - 60)
   tbw, _ = safe_text_size(cdraw, t_str, top_font)
   mbw, _ = safe_text_size(cdraw, m_str, main_font)
 
-  cdraw.text(
+  draw_text(
+      cdraw,
       ((base_w - tbw) // 2, 30),
       t_str,
       font=top_font,
       fill=(255, 245, 225, 255),
   )
-  cdraw.text(
+  draw_text(
+      cdraw,
       ((base_w - mbw) // 2, 86),
       m_str,
       font=main_font,
@@ -467,7 +488,11 @@ def draw_expressive_character(
 
 
 def render_story_frame(
-    data: dict, t: float, width: int = 1080, height: int = 1920
+    data: dict,
+    t: float,
+    duration: float = 20.0,
+    width: int = 1080,
+    height: int = 1920,
 ) -> np.ndarray:
   img = Image.new("RGB", (width, height), (20, 19, 17))
 
@@ -493,27 +518,33 @@ def render_story_frame(
   draw = ImageDraw.Draw(img)
 
   safe_rounded_rectangle(draw, 70, 120, width - 70, 129, radius=4, fill=(68, 62, 52))
-  progress_w = int(70 + (width - 140) * min(1.0, t / 20.0))
+  progress_w = int(70 + (width - 140) * min(1.0, t / duration))
   safe_rounded_rectangle(
       draw, 70, 120, max(85, progress_w), 129, radius=4, fill=(245, 185, 75)
   )
 
-  tag_font = load_font(27, bold=True)
-  pill_font = load_font(33, bold=True)
-  hook_font = load_font(70, bold=True)
-  desk_font = load_font(32, bold=True)
-  pop_sm_font = load_font(28, bold=True)
-  pop_lg_font = load_font(44, bold=True)
+  tag_font = load_font(27)
+  pill_font = load_font(33)
+  hook_font = load_font(70)
+  desk_font = load_font(32)
+  pop_sm_font = load_font(28)
+  pop_lg_font = load_font(44)
 
-  safe_rounded_rectangle(draw, 70, 158, 285, 204, radius=8, fill=(46, 39, 28))
-  draw.text((88, 166), "AGENCY SPOTLIGHT", font=tag_font, fill=(251, 191, 36))
+  badge = "AGENCY SPOTLIGHT"
+  badge_w, _ = safe_text_size(draw, badge, tag_font)
+  safe_rounded_rectangle(
+      draw, 70, 158, 106 + badge_w, 204, radius=8, fill=(46, 39, 28)
+  )
+  draw_text(draw, (88, 166), badge, tag_font, (251, 191, 36))
 
   series_str = data["series_tag"].upper()[:28]
-  stw, _ = safe_text_size(draw, series_str, tag_font)
-  draw.text(
+  series_font = fit_font(draw, series_str, 27, width - 70 - 130 - badge_w)
+  stw, _ = safe_text_size(draw, series_str, series_font)
+  draw_text(
+      draw,
       (width - 70 - stw, 166),
       series_str,
-      font=tag_font,
+      font=series_font,
       fill=(228, 214, 186),
   )
 
@@ -534,7 +565,8 @@ def render_story_frame(
       outline=(254, 240, 195),
       width=2,
   )
-  draw.text(
+  draw_text(
+      draw,
       (px0 + (pw - pw_txt) // 2, py0 + 16),
       pill_text,
       font=pill_font,
@@ -542,9 +574,11 @@ def render_story_frame(
   )
 
   hook_text = data["hook_main"][:30]
+  hook_font = fit_font(draw, hook_text, 70, width - 80)
   hw, _ = safe_text_size(draw, hook_text, hook_font)
   bob = int(math.sin(t * 2.4) * 5)
-  draw.text(
+  draw_text(
+      draw,
       (max(40, (width - hw) // 2), 348 + bob),
       hook_text,
       font=hook_font,
@@ -571,7 +605,8 @@ def render_story_frame(
   safe_rounded_rectangle(
       draw, sx0, 628, sx0 + sw, 692, radius=12, fill=(180, 83, 9)
   )
-  draw.text(
+  draw_text(
+      draw,
       (sx0 + (sw - sw_txt) // 2, 642),
       sign_text,
       font=desk_font,
@@ -613,7 +648,8 @@ def render_story_frame(
       width=3,
   )
   url_w, _ = safe_text_size(draw, WEBSITE_URL, desk_font)
-  draw.text(
+  draw_text(
+      draw,
       ((width - url_w) // 2, 1320),
       WEBSITE_URL,
       font=desk_font,
@@ -632,7 +668,7 @@ def render_story_frame(
       tilt_deg=-6.5,
   )
 
-  s2 = popup_scale(t, start_t=5.8, end_t=26.0)
+  s2 = popup_scale(t, start_t=5.8, end_t=duration + 1.0)
   p2 = build_popup_card(
       top_text=data["popup_2_top"],
       main_text=data["popup_2_main"],
@@ -646,11 +682,11 @@ def render_story_frame(
 
   base_rgba = img.convert("RGBA")
   if p1 is not None:
-    base_rgba.alpha_composite(p1, (100, 865 + bob))
+    base_rgba.alpha_composite(p1, (270, 1190 + bob))
   if p2 is not None:
-    base_rgba.alpha_composite(p2, (110, 915 - bob))
+    base_rgba.alpha_composite(p2, (270, 1190 - bob))
 
-  return base_rgba.convert("RGB")
+  return np.array(base_rgba.convert("RGB"))  # MoviePy ko numpy array chahiye
 
 
 def cleanup_temp_files() -> None:
@@ -673,7 +709,7 @@ def make_video(
 
   audio = AudioFileClip(audio_path)
   dur = max(4.0, float(audio.duration or 0.0) + 0.5)
-  clip = VideoClip(lambda t: render_story_frame(data, t), duration=dur)
+  clip = VideoClip(lambda t: render_story_frame(data, t, dur), duration=dur)
   final_video = clip.set_audio(audio)
   try:
     final_video.write_videofile(
@@ -785,7 +821,8 @@ def post_reel(video_url: str, caption: str) -> None:
 
   container_id = create_res["id"]
 
-  for _ in range(24):
+  status = None
+  for _ in range(30):
     time.sleep(10)
     try:
       status_resp = requests.get(
@@ -802,6 +839,9 @@ def post_reel(video_url: str, caption: str) -> None:
       break
     if status == "ERROR":
       raise RuntimeError(f"Instagram video processing error: {status_res}")
+
+  if status != "FINISHED":
+    raise RuntimeError(f"Instagram processing not finished in time: {status}")
 
   publish_res = None
   for attempt in range(3):
