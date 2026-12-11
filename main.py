@@ -32,19 +32,36 @@ def get_reel_content() -> dict:
       ' (short caption + 5 hashtags, no newlines). Do not use unescaped double'
       " quotes inside values."
   )
-  res = requests.post(
-      url,
-      json={
-          "contents": [{"parts": [{"text": prompt}]}],
-          "generationConfig": {"responseMimeType": "application/json"},
-      },
-      timeout=30,
-  ).json()
+  payload = {
+      "contents": [{"parts": [{"text": prompt}]}],
+      "generationConfig": {"responseMimeType": "application/json"},
+  }
+
+  res = None
+  for attempt in range(4):
+    try:
+      resp = requests.post(url, json=payload, timeout=30)
+      res = resp.json()
+    except Exception as exc:
+      if attempt == 3:
+        raise RuntimeError(f"Gemini request failed after retries: {exc}") from exc
+      time.sleep(3 * (attempt + 1))
+      continue
+
+    if isinstance(res, dict) and "candidates" in res and res["candidates"]:
+      break
+
+    err_code = res.get("error", {}).get("code") if isinstance(res, dict) else None
+    if err_code in (429, 500, 502, 503, 504) and attempt < 3:
+      time.sleep(4 * (attempt + 1))
+      continue
+
+    raise RuntimeError(f"Gemini API error: {res}")
 
   try:
     raw_text = res["candidates"][0]["content"]["parts"][0]["text"].strip()
-  except (KeyError, IndexError):
-    raise RuntimeError(f"Gemini API error: {res}")
+  except (KeyError, IndexError, TypeError) as exc:
+    raise RuntimeError(f"Gemini API error: {res}") from exc
 
   start = raw_text.find("{")
   end = raw_text.rfind("}") + 1
