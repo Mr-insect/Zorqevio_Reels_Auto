@@ -126,17 +126,66 @@ def make_video(
 
 
 def upload_video_free(path: str = "reel.mp4") -> str:
-  with open(path, "rb") as f:
-    res = requests.post(
-        "https://litterbox.catbox.moe/resources/internals/api.php",
-        data={"reqtype": "fileupload", "time": "1h"},
-        files={"fileToUpload": ("reel.mp4", f, "video/mp4")},
-        timeout=60,
-    )
-  video_url = res.text.strip()
-  if not video_url.startswith("https://"):
-    raise RuntimeError(f"Free video upload failed: {video_url}")
-  return video_url
+  headers = {
+      "User-Agent": (
+          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+          "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      ),
+      "Accept": "*/*",
+  }
+  errors = []
+
+  # 1. Try Litterbox with explicit browser-like User-Agent
+  try:
+    with open(path, "rb") as f:
+      res = requests.post(
+          "https://litterbox.catbox.moe/resources/internals/api.php",
+          data={"reqtype": "fileupload", "time": "1h"},
+          files={"fileToUpload": ("reel.mp4", f, "video/mp4")},
+          headers=headers,
+          timeout=60,
+      )
+    url = res.text.strip()
+    if res.status_code == 200 and url.startswith("https://"):
+      return url
+    errors.append(f"Litterbox ({res.status_code}): {url[:160]}")
+  except Exception as exc:
+    errors.append(f"Litterbox exc: {exc}")
+
+  # 2. Fallback: 0x0.st
+  try:
+    with open(path, "rb") as f:
+      res = requests.post(
+          "https://0x0.st",
+          files={"file": ("reel.mp4", f, "video/mp4")},
+          headers=headers,
+          timeout=60,
+      )
+    url = res.text.strip()
+    if res.status_code == 200 and url.startswith("https://"):
+      return url
+    errors.append(f"0x0.st ({res.status_code}): {url[:160]}")
+  except Exception as exc:
+    errors.append(f"0x0.st exc: {exc}")
+
+  # 3. Fallback: catbox.moe permanent/direct host
+  try:
+    with open(path, "rb") as f:
+      res = requests.post(
+          "https://catbox.moe/user/api.php",
+          data={"reqtype": "fileupload"},
+          files={"fileToUpload": ("reel.mp4", f, "video/mp4")},
+          headers=headers,
+          timeout=60,
+      )
+    url = res.text.strip()
+    if res.status_code == 200 and url.startswith("https://"):
+      return url
+    errors.append(f"Catbox ({res.status_code}): {url[:160]}")
+  except Exception as exc:
+    errors.append(f"Catbox exc: {exc}")
+
+  raise RuntimeError("Free video upload failed -> " + " | ".join(errors))
 
 
 def post_reel(video_url: str, caption: str) -> None:
