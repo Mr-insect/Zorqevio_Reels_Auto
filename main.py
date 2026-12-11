@@ -21,7 +21,7 @@ IG_ACCESS_TOKEN = get_secret("IG_ACCESS_TOKEN")
 
 def get_reel_content() -> dict:
   url = (
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
       f"?key={GEMINI_API_KEY}"
   )
   prompt = (
