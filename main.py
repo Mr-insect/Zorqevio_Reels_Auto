@@ -1,11 +1,13 @@
 import asyncio
 import glob
+import hashlib
 import json
 import math
 import os
 import random
 import re
 import time
+import wave
 import edge_tts
 from moviepy.editor import AudioFileClip, VideoClip
 import numpy as np
@@ -25,6 +27,60 @@ IG_USER_ID = get_secret("IG_USER_ID")
 IG_ACCESS_TOKEN = get_secret("IG_ACCESS_TOKEN")
 
 WEBSITE_URL = "zorqevio.vercel.app"
+IG_HANDLE = "zorqevio.co"
+
+CHARACTER_STYLES = [
+    {
+        "name": "Amber Studio Creator",
+        "skin": (226, 166, 126),
+        "skin_shadow": (196, 134, 96),
+        "hair": (28, 24, 22),
+        "shirt": (217, 119, 6),
+        "jacket": (45, 52, 68),
+        "accent": (251, 191, 36),
+        "bg_top": (20, 19, 17),
+        "bg_glow": (180, 115, 42, 72),
+    },
+    {
+        "name": "Cyber Indigo Strategist",
+        "skin": (214, 154, 116),
+        "skin_shadow": (182, 122, 86),
+        "hair": (20, 22, 34),
+        "shirt": (56, 189, 248),
+        "jacket": (30, 41, 59),
+        "accent": (56, 189, 248),
+        "bg_top": (15, 20, 32),
+        "bg_glow": (37, 99, 235, 72),
+    },
+    {
+        "name": "Emerald Growth Director",
+        "skin": (232, 176, 138),
+        "skin_shadow": (200, 142, 104),
+        "hair": (42, 28, 22),
+        "shirt": (16, 185, 129),
+        "jacket": (34, 42, 38),
+        "accent": (52, 211, 153),
+        "bg_top": (14, 24, 20),
+        "bg_glow": (16, 185, 129, 68),
+    },
+    {
+        "name": "Crimson Media Producer",
+        "skin": (218, 158, 120),
+        "skin_shadow": (186, 126, 90),
+        "hair": (24, 20, 24),
+        "shirt": (244, 63, 94),
+        "jacket": (48, 34, 42),
+        "accent": (251, 113, 133),
+        "bg_top": (26, 16, 20),
+        "bg_glow": (225, 29, 72, 68),
+    },
+]
+
+
+def build_run_seed() -> int:
+  raw = f"{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_NUMBER', '')}-{time.time_ns()}"
+  digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+  return int(digest[:8], 16)
 
 
 def safe_json_response(resp: requests.Response, context: str) -> dict:
@@ -42,14 +98,22 @@ def safe_json_response(resp: requests.Response, context: str) -> dict:
 
 def clean_narration_text(text: str) -> str:
   cleaned = re.sub(r"[\r\n\t]+", " ", text or "")
+  cleaned = re.sub(r"\.\.\.+|…+|—+|–+", ", ", cleaned)
   cleaned = re.sub(r"[*_`#]+", "", cleaned)
+  cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
   cleaned = re.sub(r"\s+", " ", cleaned).strip()
   if not cleaned:
     return (
-        f"Website services, social media handling, ads management, ya wedding "
-        f"aur event shoots—sab ek jagah {WEBSITE_URL} par. Apne brand aur "
-        "khas palon ko next level par le jao. Aaj hi zorqevio.vercel.app "
-        "check karo."
+        f"Agar aapka Instagram page sirf posts daalne tak simit hai aur growth ruk "
+        f"gayi hai, to ab poore account ko smartly handle karne ka waqt hai. "
+        f"Zorqevio par hum dete hain complete social media handling services "
+        f"bilkul budget friendly aur best daam mein. Ismein milta hai complete "
+        f"Profile Makeover, clean Highlight aur Link Setup, high-retention Video "
+        f"Editing, aur ready-to-execute Content Calendar. Har din kya post "
+        f"karna hai, kaun sa hook chalega, aur page ka look kaisa dikhna "
+        f"chahiye, ye sab hum plan aur manage karte hain. Kam kharch mein "
+        f"consistent growth ke liye aaj hi Instagram par {IG_HANDLE} ko "
+        f"follow aur message karein, ya {WEBSITE_URL} visit karein."
     )
   return cleaned
 
@@ -67,8 +131,9 @@ def load_font(size: int, devanagari: bool = False) -> ImageFont.ImageFont:
 
 
 def split_runs(text: str, font: ImageFont.ImageFont) -> list:
-  # Hindi aur English ke liye alag font chahiye, isliye text ko tukdon me todo
-  parts = re.findall(r"[\u0900-\u097F]+(?: +[\u0900-\u097F]+)*|[^\u0900-\u097F]+", text)
+  parts = re.findall(
+      r"[\u0900-\u097F]+(?: +[\u0900-\u097F]+)*|[^\u0900-\u097F]+", text
+  )
   hindi_font = load_font(int(font.size), devanagari=True)
   return [
       (part, hindi_font if "\u0900" <= part[0] <= "\u097F" else font)
@@ -137,33 +202,32 @@ def safe_rounded_rectangle(
   )
 
 
-def get_reel_content() -> dict:
+def get_reel_content(run_seed: int) -> dict:
   url = (
       "https://generativelanguage.googleapis.com/v1beta/models/"
       f"gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
   )
   prompt = (
-      f"Create a 22-second promotional Instagram Reel script promoting the "
-      f"website '{WEBSITE_URL}' (Zorqevio — which provides website services, "
-      "social media handling, ads management, and wedding & event shoots) in "
-      "natural Hinglish with occasional punchy Devanagari words where "
-      "natural.\n"
-      "Focus ONLY on websites, social media handling, ads management, and "
-      "wedding/event shoots.\n"
-      "Return ONLY valid single-line JSON with exact keys:\n"
-      '- "series_tag": short uppercase tag like "ZORQEVIO · CREATIVE & WEB"\n'
-      f'- "pill_cta": short CTA mentioning {WEBSITE_URL} or booking (max 34 chars)\n'
-      '- "hook_main": punchy hook max 5 words (e.g. "Web, Ads और Shoots एक साथ")\n'
-      '- "desk_label": short studio tag max 3 words (e.g. "ZORQEVIO STUDIO")\n'
-      '- "popup_1_top": short badge 1-2 words (e.g. "SERVICES")\n'
-      '- "popup_1_main": bold callout max 3 words (e.g. "WEB · ADS · SHOOTS")\n'
-      '- "popup_2_top": short badge 1-2 words (e.g. "BOOK NOW")\n'
-      f'- "popup_2_main": bold callout max 3 words (e.g. "{WEBSITE_URL}")\n'
-      f'- "voice": 42-50 words engaging Hinglish narration promoting {WEBSITE_URL}, '
-      "no newlines\n"
-      f'- "caption": hook line promoting {WEBSITE_URL} + 3 bullet lines '
-      f'starting with ✅ covering web/social/ads/shoots + CTA + 5 hashtags, '
-      "no unescaped double quotes"
+      f"Create a 42-48 second Instagram Reel script in smooth natural Hinglish "
+      f"(around 115-130 words so it takes ~44 seconds when spoken smoothly) "
+      f"promoting Zorqevio's complete social media and Instagram handling "
+      f"services at affordable, budget-friendly prices.\n"
+      f"Mention the Instagram handle '@{IG_HANDLE}' and website '{WEBSITE_URL}'.\n"
+      f"Explicitly cover these services in the voiceover: Profile Makeover, "
+      f"Highlight & Link Setup, Video Editing, and Content Calendar (plus "
+      f"captions/hashtags/posting strategy).\n"
+      f"Do NOT use '...' or long dashes in the voiceover; use clean commas and "
+      f"periods for smooth narration. Seed: {run_seed}.\n"
+      f"Return ONLY valid single-line JSON with exact keys:\n"
+      f'- "series_tag": short uppercase tag like "ZORQEVIO · SOCIAL GROWTH"\n'
+      f'- "pill_cta": short CTA with @{IG_HANDLE} or {WEBSITE_URL} (max 34 chars)\n'
+      f'- "hook_main": punchy hook max 6 words (e.g. "Complete Social Media Handling")\n'
+      f'- "services": array of 4 short service items, each with "title" (max 3 words) and "desc" (max 5 words), covering Profile Makeover, Highlight & Link Setup, Video Editing, Content Calendar\n'
+      f'- "voice": 115-130 words smooth Hinglish narration, no newlines, no "..."\n'
+      f'- "caption": hook line with @{IG_HANDLE} & {WEBSITE_URL} + 4 bullet lines '
+      f'starting with ✅ covering Profile Makeover, Highlight & Link Setup, '
+      f'Video Editing, Content Calendar + affordable pricing CTA + 5 hashtags, '
+      f"no unescaped double quotes"
   )
   payload = {
       "contents": [{"parts": [{"text": prompt}]}],
@@ -214,29 +278,40 @@ def get_reel_content() -> dict:
   caption = str(data.get("caption", "")).strip()
   if not caption:
     caption = (
-        f"Apne business aur shoots ko next level par le jao — {WEBSITE_URL}\n"
-        "✅ Website design & development services\n"
-        "✅ Social media handling & paid ads management\n"
-        "✅ Wedding & event photography/video shoots\n"
-        f"Visit {WEBSITE_URL} today!\n"
-        "#Zorqevio #WebsiteDesign #SocialMediaMarketing #AdsManagement #WeddingShoot"
+        f"Complete Social Media Handling best daam mein — @{IG_HANDLE} | {WEBSITE_URL}\n"
+        "✅ Profile Makeover & Bio Optimization\n"
+        "✅ Highlight Covers & Smart Link Setup\n"
+        "✅ High-Retention Reels & Video Editing\n"
+        "✅ Monthly Content Calendar & Posting\n"
+        f"DM @{IG_HANDLE} ya visit {WEBSITE_URL} aaj hi!\n"
+        "#Zorqevio #SocialMediaHandling #InstagramGrowth #ContentCalendar #VideoEditing"
     )
 
+  default_services = [
+      {"title": "Profile Makeover", "desc": "Clean bio & brand identity"},
+      {"title": "Highlight & Link Setup", "desc": "Organized story highlights & links"},
+      {"title": "Video Editing", "desc": "Hook-driven Reels & cuts"},
+      {"title": "Content Calendar", "desc": "Planned daily posts at best price"},
+  ]
+  raw_services = data.get("services")
+  services = []
+  if isinstance(raw_services, list):
+    for item in raw_services[:4]:
+      if isinstance(item, dict):
+        t = str(item.get("title", "")).strip()
+        d = str(item.get("desc", "")).strip()
+        if t:
+          services.append({"title": t[:26], "desc": d[:38]})
+  while len(services) < 4:
+    services.append(default_services[len(services)])
+
   return {
-      "series_tag": str(data.get("series_tag", "ZORQEVIO · STUDIO")).strip(),
-      "pill_cta": str(
-          data.get("pill_cta", f"Explore {WEBSITE_URL} ->")
-      ).strip(),
+      "series_tag": str(data.get("series_tag", "ZORQEVIO · SOCIAL MEDIA")).strip(),
+      "pill_cta": str(data.get("pill_cta", f"@{IG_HANDLE} · {WEBSITE_URL}")).strip(),
       "hook_main": str(
-          data.get("hook_main", "Web, Ads और Shoots एक साथ")
+          data.get("hook_main", "Complete Social Media Handling")
       ).strip(),
-      "desk_label": str(data.get("desk_label", "ZORQEVIO STUDIO")).strip(),
-      "popup_1_top": str(data.get("popup_1_top", "ALL-IN-ONE")).strip(),
-      "popup_1_main": str(
-          data.get("popup_1_main", "WEB · ADS · SHOOTS")
-      ).strip(),
-      "popup_2_top": str(data.get("popup_2_top", "OFFICIAL SITE")).strip(),
-      "popup_2_main": str(data.get("popup_2_main", WEBSITE_URL)).strip(),
+      "services": services,
       "voice": voice,
       "caption": caption,
   }
@@ -249,8 +324,8 @@ def _valid_audio_file(path: str) -> bool:
 async def _try_edge_tts_once(text: str, voice: str, path: str) -> None:
   if os.path.exists(path):
     os.remove(path)
-  communicate = edge_tts.Communicate(text, voice)
-  await asyncio.wait_for(communicate.save(path), timeout=45)
+  communicate = edge_tts.Communicate(text, voice, rate="+7%")
+  await asyncio.wait_for(communicate.save(path), timeout=60)
   if not _valid_audio_file(path):
     raise RuntimeError(f"Generated audio file is empty or too small: {path}")
 
@@ -302,142 +377,163 @@ async def make_audio(text: str, path: str = "voice.mp3") -> None:
   raise RuntimeError("All TTS attempts failed -> " + " | ".join(errors[-6:]))
 
 
-def popup_scale(t: float, start_t: float, end_t: float) -> float:
-  if t < start_t or t > end_t:
+def extract_speech_envelope(audio_path: str, duration: float) -> tuple[np.ndarray, float]:
+  """Audio se per-0.05s energy envelope nikaalta hai taaki lip-sync time-to-time match kare."""
+  step = 0.05
+  n_bins = max(1, int(math.ceil(duration / step)))
+  wav_tmp = "_lip_sync_probe.wav"
+  try:
+    probe_clip = AudioFileClip(audio_path)
+    probe_clip.write_audiofile(
+        wav_tmp, fps=16000, nbytes=2, codec="pcm_s16le", logger=None
+    )
+    probe_clip.close()
+    with wave.open(wav_tmp, "rb") as wf:
+      sr = wf.getframerate()
+      n_frames = wf.getnframes()
+      raw = wf.readframes(n_frames)
+    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    if len(samples) > 0:
+      peak = float(np.max(np.abs(samples)))
+      if peak > 0:
+        samples = samples / peak
+      samples_per_bin = max(1, int(sr * step))
+      env = np.zeros(n_bins, dtype=np.float32)
+      for i in range(n_bins):
+        s0 = i * samples_per_bin
+        s1 = min(len(samples), s0 + samples_per_bin)
+        if s0 < s1:
+          env[i] = float(np.sqrt(np.mean(samples[s0:s1] ** 2)))
+      # Smooth slight jitter while preserving syllable peaks
+      kernel = np.array([0.2, 0.6, 0.2], dtype=np.float32)
+      env = np.convolve(env, kernel, mode="same")
+      mx = float(np.max(env))
+      if mx > 0:
+        env = np.clip(env / mx, 0.0, 1.0)
+      return env, step
+  except Exception:
+    pass
+  finally:
+    for p in (wav_tmp,):
+      if os.path.exists(p):
+        try:
+          os.remove(p)
+        except OSError:
+          pass
+  t_arr = np.arange(n_bins) * step
+  fallback = np.clip(0.55 + 0.35 * np.sin(t_arr * 9.5), 0.0, 1.0)
+  return fallback, step
+
+
+def character_visibility_factor(t: float, duration: float) -> float:
+  """Character har waqt nahi, balki 3 specific windows mein smoothly enter/exit karta hai."""
+  windows = [
+      (0.4, min(9.0, duration * 0.22)),
+      (duration * 0.42, min(duration * 0.64, duration - 10.0)),
+      (max(duration * 0.74, duration - 9.5), duration - 0.5),
+  ]
+  fade = 0.45
+  best = 0.0
+  for start_w, end_w in windows:
+    if end_w <= start_w + 0.8:
+      continue
+    if start_w <= t <= end_w:
+      in_f = min(1.0, max(0.0, (t - start_w) / fade))
+      out_f = min(1.0, max(0.0, (end_w - t) / fade))
+      # Smoothstep
+      val = min(in_f, out_f)
+      val = val * val * (3.0 - 2.0 * val)
+      if val > best:
+        best = val
+  return best
+
+
+def lip_openness_at(
+    t: float, envelope: np.ndarray, step: float, vis: float
+) -> float:
+  if vis <= 0.05:
     return 0.0
-  local_t = t - start_t
-  remain = end_t - t
-  if local_t < 0.35:
-    p = local_t / 0.35
-    return min(1.08, 1.0 - math.exp(-7.5 * p) + 0.12 * math.sin(p * math.pi))
-  if remain < 0.25:
-    return max(0.0, remain / 0.25)
-  return 1.0 + 0.025 * math.sin(local_t * 4.5)
-
-
-def build_popup_card(
-    top_text: str,
-    main_text: str,
-    bg_rgba: tuple[int, int, int, int],
-    border_rgba: tuple[int, int, int, int],
-    top_font: ImageFont.ImageFont,
-    main_font: ImageFont.ImageFont,
-    scale: float,
-    tilt_deg: float,
-) -> Image.Image | None:
-  if scale <= 0.03:
-    return None
-
-  base_w, base_h = 520, 215
-  card = Image.new("RGBA", (base_w, base_h), (0, 0, 0, 0))
-  cdraw = ImageDraw.Draw(card)
-
-  safe_rounded_rectangle(
-      cdraw, 16, 18, base_w - 6, base_h - 4, radius=24, fill=(0, 0, 0, 115)
-  )
-  safe_rounded_rectangle(
-      cdraw,
-      10,
-      10,
-      base_w - 12,
-      base_h - 10,
-      radius=24,
-      fill=bg_rgba,
-      outline=border_rgba,
-      width=3,
-  )
-
-  t_str = top_text.upper()[:18]
-  m_str = main_text[:24]
-  main_font = fit_font(cdraw, m_str, int(main_font.size), base_w - 60)
-  tbw, _ = safe_text_size(cdraw, t_str, top_font)
-  mbw, _ = safe_text_size(cdraw, m_str, main_font)
-
-  draw_text(
-      cdraw,
-      ((base_w - tbw) // 2, 30),
-      t_str,
-      font=top_font,
-      fill=(255, 245, 225, 255),
-  )
-  draw_text(
-      cdraw,
-      ((base_w - mbw) // 2, 86),
-      m_str,
-      font=main_font,
-      fill=(255, 255, 255, 255),
-  )
-
-  sw = max(1, int(base_w * scale))
-  sh = max(1, int(base_h * scale))
-  scaled = card.resize((sw, sh), resample=Image.BICUBIC)
-  return scaled.rotate(tilt_deg, resample=Image.BICUBIC, expand=True)
+  idx = min(len(envelope) - 1, max(0, int(t / step)))
+  amp = float(envelope[idx])
+  # Syllable modulation + audio amplitude so mouth moves cleanly with speech
+  syllable = 0.5 + 0.5 * abs(math.sin(t * 11.5 + amp * 3.0))
+  openness = amp * (0.45 + 0.55 * syllable)
+  return 0.0 if openness < 0.16 else min(1.0, (openness - 0.16) / 0.84)
 
 
 def draw_expressive_character(
-    img: Image.Image, cx: int, cy: int, t: float, excited: bool
+    img: Image.Image,
+    cx: int,
+    cy: int,
+    t: float,
+    lip_open: float,
+    style: dict,
+    vis: float,
 ) -> Image.Image:
+  if vis <= 0.01:
+    return img
+
+  slide_offset_x = int((1.0 - vis) * 260)
+  cx_eff = cx + slide_offset_x
+
   layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
   draw = ImageDraw.Draw(layer)
 
-  nod = int(math.sin(t * 3.0) * 5)
-  head_cx = cx + int(math.sin(t * 1.8) * 4)
+  nod = int(math.sin(t * 3.2) * 4 * vis)
+  head_cx = cx_eff + int(math.sin(t * 2.0) * 4 * vis)
   head_cy = cy - 75 + nod
 
+  # Shoulders & jacket
   draw.pieslice(
-      (cx - 165, cy + 45, cx + 165, cy + 310),
+      (cx_eff - 170, cy + 45, cx_eff + 170, cy + 315),
       180,
       360,
-      fill=(45, 52, 68, 255),
+      fill=style["jacket"] + (255,),
   )
+  # Inner shirt / collar
   draw.polygon(
-      [(cx - 56, cy + 62), (cx + 56, cy + 62), (cx, cy + 185)],
-      fill=(217, 119, 6, 255),
+      [(cx_eff - 58, cy + 62), (cx_eff + 58, cy + 62), (cx_eff, cy + 190)],
+      fill=style["shirt"] + (255,),
   )
 
+  # Neck
   draw.rectangle(
-      (head_cx - 28, head_cy + 58, head_cx + 28, cy + 72),
-      fill=(214, 154, 116, 255),
+      (head_cx - 28, head_cy + 58, head_cx + 28, cy + 74),
+      fill=style["skin_shadow"] + (255,),
   )
+
+  # Head
   draw.ellipse(
       (head_cx - 86, head_cy - 88, head_cx + 86, head_cy + 72),
-      fill=(226, 166, 126, 255),
-      outline=(248, 200, 165, 140),
+      fill=style["skin"] + (255,),
+      outline=style["accent"] + (150,),
       width=2,
   )
 
+  # Hair
   draw.pieslice(
-      (head_cx - 90, head_cy - 96, head_cx + 90, head_cy - 12),
+      (head_cx - 90, head_cy - 96, head_cx + 90, head_cy - 10),
       180,
       360,
-      fill=(28, 24, 22, 255),
+      fill=style["hair"] + (255,),
   )
 
-  blink_cycle = t % 3.1
-  is_blinking = blink_cycle > 3.02
+  # Brows & eyes
+  blink_cycle = t % 3.2
+  is_blinking = blink_cycle > 3.10
   eye_y = head_cy - 8
   left_ex = head_cx - 36
   right_ex = head_cx + 36
+  brow_lift = -int(6 * lip_open)
 
-  brow_lift = -7 if excited and (int(t * 2) % 2 == 0) else -2
   draw.line(
-      (
-          left_ex - 20,
-          eye_y - 22 + brow_lift,
-          left_ex + 16,
-          eye_y - 26 + brow_lift,
-      ),
-      fill=(28, 24, 22, 255),
+      (left_ex - 20, eye_y - 22 + brow_lift, left_ex + 16, eye_y - 26 + brow_lift),
+      fill=style["hair"] + (255,),
       width=6,
   )
   draw.line(
-      (
-          right_ex - 16,
-          eye_y - 26 + brow_lift,
-          right_ex + 20,
-          eye_y - 22 + brow_lift,
-      ),
-      fill=(28, 24, 22, 255),
+      (right_ex - 16, eye_y - 26 + brow_lift, right_ex + 20, eye_y - 22 + brow_lift),
+      fill=style["hair"] + (255,),
       width=6,
   )
 
@@ -462,27 +558,33 @@ def draw_expressive_character(
           (ex - 8, eye_y - 8, ex + 8, eye_y + 8), fill=(24, 24, 28, 255)
       )
       draw.ellipse(
-          (ex - 4, eye_y - 10, ex + 2, eye_y - 4), fill=(251, 191, 36, 255)
+          (ex - 4, eye_y - 10, ex + 2, eye_y - 4),
+          fill=style["accent"] + (255,),
       )
 
-  mouth_y = head_cy + 34
-  talk_phase = abs(math.sin(t * 8.8))
-  if talk_phase > 0.35:
-    mh = int(6 + talk_phase * 14)
+  # Time-to-time audio-synced mouth
+  mouth_y = head_cy + 35
+  if lip_open > 0.08:
+    mw = int(24 + lip_open * 16)
+    mh = int(6 + lip_open * 20)
     draw.ellipse(
-        (head_cx - 18, mouth_y - mh // 2, head_cx + 18, mouth_y + mh // 2),
+        (head_cx - mw // 2, mouth_y - mh // 2, head_cx + mw // 2, mouth_y + mh // 2),
         fill=(153, 44, 48, 255),
         outline=(255, 215, 198, 255),
         width=2,
     )
   else:
     draw.arc(
-        (head_cx - 24, mouth_y - 8, head_cx + 24, mouth_y + 14),
+        (head_cx - 24, mouth_y - 7, head_cx + 24, mouth_y + 13),
         10,
         170,
         fill=(48, 28, 24, 255),
         width=4,
     )
+
+  if vis < 0.999:
+    alpha = layer.getchannel("A").point(lambda a: int(a * vis))
+    layer.putalpha(alpha)
 
   return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
@@ -490,70 +592,83 @@ def draw_expressive_character(
 def render_story_frame(
     data: dict,
     t: float,
-    duration: float = 20.0,
+    duration: float,
+    envelope: np.ndarray,
+    step: float,
+    style: dict,
+    run_seed: int,
     width: int = 1080,
     height: int = 1920,
 ) -> np.ndarray:
-  img = Image.new("RGB", (width, height), (20, 19, 17))
+  img = Image.new("RGB", (width, height), style["bg_top"])
 
+  # Animated ambient glow
   glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
   gdraw = ImageDraw.Draw(glow)
-  gdraw.ellipse((170, 720, 910, 1480), fill=(180, 115, 42, 65))
-  glow = glow.filter(ImageFilter.GaussianBlur(72))
+  gx = int(math.sin(t * 0.7) * 140)
+  gy = int(math.cos(t * 0.5) * 90)
+  gdraw.ellipse(
+      (160 + gx, 700 + gy, 920 + gx, 1480 + gy), fill=style["bg_glow"]
+  )
+  glow = glow.filter(ImageFilter.GaussianBlur(75))
   img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
 
+  # Animated floating particles
   p_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
   pdraw = ImageDraw.Draw(p_layer)
-  rng = random.Random(77)
+  rng = random.Random(run_seed)
   for idx in range(28):
     px = rng.randint(60, width - 60)
-    py_base = rng.randint(120, height - 140)
-    py = int((py_base - t * (17 + (idx % 4) * 7)) % (height - 160)) + 80
+    py_base = rng.randint(140, height - 160)
+    py = int((py_base - t * (18 + (idx % 4) * 7)) % (height - 180)) + 90
     r = 2 + (idx % 3)
-    alpha_val = 85 + (idx % 4) * 28
+    alpha_val = 80 + (idx % 4) * 28
     pdraw.ellipse(
-        (px - r, py - r, px + r, py + r), fill=(245, 195, 110, alpha_val)
+        (px - r, py - r, px + r, py + r), fill=style["accent"] + (alpha_val,)
     )
   img = Image.alpha_composite(img.convert("RGBA"), p_layer).convert("RGB")
   draw = ImageDraw.Draw(img)
 
-  safe_rounded_rectangle(draw, 70, 120, width - 70, 129, radius=4, fill=(68, 62, 52))
-  progress_w = int(70 + (width - 140) * min(1.0, t / duration))
+  # Top progress bar
+  safe_rounded_rectangle(draw, 70, 115, width - 70, 124, radius=4, fill=(65, 62, 56))
+  progress_w = int(70 + (width - 140) * min(1.0, t / max(0.1, duration)))
   safe_rounded_rectangle(
-      draw, 70, 120, max(85, progress_w), 129, radius=4, fill=(245, 185, 75)
+      draw, 70, 115, max(85, progress_w), 124, radius=4, fill=style["accent"]
   )
 
-  tag_font = load_font(27)
-  pill_font = load_font(33)
-  hook_font = load_font(70)
-  desk_font = load_font(32)
-  pop_sm_font = load_font(28)
-  pop_lg_font = load_font(44)
+  tag_font = load_font(26)
+  pill_font = load_font(31)
+  hook_font = load_font(66)
+  sec_title_font = load_font(42)
+  sec_desc_font = load_font(30)
+  footer_font = load_font(32)
 
-  badge = "AGENCY SPOTLIGHT"
+  # Header badge + IG handle
+  badge = f"@{IG_HANDLE}"
   badge_w, _ = safe_text_size(draw, badge, tag_font)
   safe_rounded_rectangle(
-      draw, 70, 158, 106 + badge_w, 204, radius=8, fill=(46, 39, 28)
+      draw, 70, 152, 108 + badge_w, 198, radius=8, fill=(38, 42, 50)
   )
-  draw_text(draw, (88, 166), badge, tag_font, (251, 191, 36))
+  draw_text(draw, (89, 160), badge, tag_font, style["accent"])
 
   series_str = data["series_tag"].upper()[:28]
-  series_font = fit_font(draw, series_str, 27, width - 70 - 130 - badge_w)
+  series_font = fit_font(draw, series_str, 26, width - 70 - 130 - badge_w)
   stw, _ = safe_text_size(draw, series_str, series_font)
   draw_text(
       draw,
-      (width - 70 - stw, 166),
+      (width - 70 - stw, 160),
       series_str,
       font=series_font,
-      fill=(228, 214, 186),
+      fill=(228, 220, 205),
   )
 
+  # Top pill CTA
   pill_text = data["pill_cta"][:38]
   pw_txt, _ = safe_text_size(draw, pill_text, pill_font)
-  pw = min(width - 110, pw_txt + 72)
-  ph = 74
+  pw = min(width - 110, pw_txt + 70)
+  ph = 70
   px0 = (width - pw) // 2
-  py0 = 232
+  py0 = 222
   safe_rounded_rectangle(
       draw,
       px0,
@@ -561,132 +676,124 @@ def render_story_frame(
       px0 + pw,
       py0 + ph,
       radius=ph // 2,
-      fill=(232, 188, 104),
-      outline=(254, 240, 195),
+      fill=style["accent"],
+      outline=(255, 250, 235),
       width=2,
   )
   draw_text(
       draw,
-      (px0 + (pw - pw_txt) // 2, py0 + 16),
+      (px0 + (pw - pw_txt) // 2, py0 + 15),
       pill_text,
       font=pill_font,
-      fill=(26, 22, 16),
+      fill=(20, 22, 26),
   )
 
-  hook_text = data["hook_main"][:30]
-  hook_font = fit_font(draw, hook_text, 70, width - 80)
+  # Hook headline
+  hook_text = data["hook_main"][:36]
+  hook_font = fit_font(draw, hook_text, 64, width - 80)
   hw, _ = safe_text_size(draw, hook_text, hook_font)
   bob = int(math.sin(t * 2.4) * 5)
   draw_text(
       draw,
-      (max(40, (width - hw) // 2), 348 + bob),
+      (max(40, (width - hw) // 2), 328 + bob),
       hook_text,
       font=hook_font,
       fill=(252, 248, 240),
   )
 
-  panel_x0, panel_y0, panel_x1, panel_y1 = 140, 585, 940, 1525
-  safe_rounded_rectangle(
-      draw,
-      panel_x0,
-      panel_y0,
-      panel_x1,
-      panel_y1,
-      radius=24,
-      fill=(42, 34, 27),
-      outline=(104, 82, 58),
-      width=3,
-  )
+  # Main animated services stage (4 cards highlighting services one by one)
+  services = data["services"]
+  active_idx = int((t / max(0.1, duration)) * len(services)) % len(services)
 
-  sign_text = data["desk_label"].upper()[:22]
-  sw_txt, _ = safe_text_size(draw, sign_text, desk_font)
-  sw = min(560, max(320, sw_txt + 64))
-  sx0 = (width - sw) // 2
-  safe_rounded_rectangle(
-      draw, sx0, 628, sx0 + sw, 692, radius=12, fill=(180, 83, 9)
-  )
-  draw_text(
-      draw,
-      (sx0 + (sw - sw_txt) // 2, 642),
-      sign_text,
-      font=desk_font,
-      fill=(255, 251, 235),
-  )
+  for idx, srv in enumerate(services):
+    card_top = 465 + idx * 245
+    is_active = idx == active_idx
+    pulse = int(math.sin(t * 5.0) * 6) if is_active else 0
+    cx0 = 90 - pulse
+    cx1 = width - 90 + pulse
+    cy1 = card_top + 210
 
-  draw.rectangle((205, 845, 875, 860), fill=(118, 86, 56))
-  safe_rounded_rectangle(draw, 245, 765, 365, 845, radius=10, fill=(38, 42, 48))
-  draw.ellipse(
-      (282, 782, 328, 828),
-      fill=(24, 28, 34),
-      outline=(245, 158, 11),
-      width=4,
-  )
-  for i in range(4):
-    bh = max(12, 26 + i * 16 + int(math.sin(t * 3 + i) * 5))
-    bx = 640 + i * 48
+    bg_col = (44, 50, 62) if is_active else (28, 30, 36)
+    border_col = style["accent"] if is_active else (72, 76, 86)
     safe_rounded_rectangle(
-        draw, bx, 845 - bh, bx + 32, 845, radius=5, fill=(245, 158, 11)
+        draw,
+        cx0,
+        card_top,
+        cx1,
+        cy1,
+        radius=20,
+        fill=bg_col,
+        outline=border_col,
+        width=3 if is_active else 2,
     )
 
+    # Number badge
+    num_badge = f"0{idx + 1}"
+    safe_rounded_rectangle(
+        draw,
+        cx0 + 26,
+        card_top + 28,
+        cx0 + 96,
+        card_top + 82,
+        radius=12,
+        fill=style["accent"] if is_active else (55, 60, 72),
+    )
+    draw_text(
+        draw,
+        (cx0 + 38, card_top + 36),
+        num_badge,
+        tag_font,
+        (20, 22, 26) if is_active else (220, 224, 232),
+    )
+
+    title_str = srv["title"]
+    desc_str = srv["desc"]
+    t_font = fit_font(draw, title_str, 42, (cx1 - cx0) - 160)
+    draw_text(
+        draw,
+        (cx0 + 118, card_top + 28),
+        title_str,
+        font=t_font,
+        fill=(255, 255, 255) if is_active else (210, 214, 222),
+    )
+    draw_text(
+        draw,
+        (cx0 + 118, card_top + 102),
+        desc_str,
+        font=sec_desc_font,
+        fill=style["accent"] if is_active else (165, 170, 180),
+    )
+
+  # Intermittent character (appears only in specific windows + time-to-time lip-sync)
+  vis = character_visibility_factor(t, duration)
+  lip_open = lip_openness_at(t, envelope, step, vis)
   img = draw_expressive_character(
-      img, cx=width // 2 + 75, cy=1055, t=t, excited=True
+      img,
+      cx=width - 210,
+      cy=1635,
+      t=t,
+      lip_open=lip_open,
+      style=style,
+      vis=vis,
   )
   draw = ImageDraw.Draw(img)
 
+  # Bottom handle + website bar
   safe_rounded_rectangle(
-      draw, 175, 1175, 905, 1212, radius=8, fill=(154, 110, 68)
+      draw, 90, 1735, width - 90, 1825, radius=18, fill=(32, 35, 42), outline=style["accent"], width=2
   )
-  safe_rounded_rectangle(
-      draw,
-      198,
-      1212,
-      882,
-      1495,
-      radius=14,
-      fill=(112, 78, 46),
-      outline=(86, 58, 34),
-      width=3,
-  )
-  url_w, _ = safe_text_size(draw, WEBSITE_URL, desk_font)
+  bottom_txt = f"@{IG_HANDLE}  •  {WEBSITE_URL}"
+  b_font = fit_font(draw, bottom_txt, 32, width - 220)
+  bw, _ = safe_text_size(draw, bottom_txt, b_font)
   draw_text(
       draw,
-      ((width - url_w) // 2, 1320),
-      WEBSITE_URL,
-      font=desk_font,
+      ((width - bw) // 2, 1762),
+      bottom_txt,
+      font=b_font,
       fill=(254, 243, 199),
   )
 
-  s1 = popup_scale(t, start_t=0.35, end_t=6.2)
-  p1 = build_popup_card(
-      top_text=data["popup_1_top"],
-      main_text=data["popup_1_main"],
-      bg_rgba=(217, 72, 48, 248),
-      border_rgba=(254, 202, 202, 235),
-      top_font=pop_sm_font,
-      main_font=pop_lg_font,
-      scale=s1,
-      tilt_deg=-6.5,
-  )
-
-  s2 = popup_scale(t, start_t=5.8, end_t=duration + 1.0)
-  p2 = build_popup_card(
-      top_text=data["popup_2_top"],
-      main_text=data["popup_2_main"],
-      bg_rgba=(21, 128, 61, 248),
-      border_rgba=(187, 247, 208, 235),
-      top_font=pop_sm_font,
-      main_font=pop_lg_font,
-      scale=s2,
-      tilt_deg=4.5,
-  )
-
-  base_rgba = img.convert("RGBA")
-  if p1 is not None:
-    base_rgba.alpha_composite(p1, (270, 1190 + bob))
-  if p2 is not None:
-    base_rgba.alpha_composite(p2, (270, 1190 - bob))
-
-  return np.array(base_rgba.convert("RGB"))  # MoviePy ko numpy array chahiye
+  return np.array(img.convert("RGB"))
 
 
 def cleanup_temp_files() -> None:
@@ -699,6 +806,8 @@ def cleanup_temp_files() -> None:
 
 def make_video(
     data: dict,
+    style: dict,
+    run_seed: int,
     audio_path: str = "voice.mp3",
     out_path: str = "reel.mp4",
 ) -> None:
@@ -708,8 +817,15 @@ def make_video(
     )
 
   audio = AudioFileClip(audio_path)
-  dur = max(4.0, float(audio.duration or 0.0) + 0.5)
-  clip = VideoClip(lambda t: render_story_frame(data, t, dur), duration=dur)
+  dur = max(4.0, float(audio.duration or 0.0) + 0.4)
+  envelope, step = extract_speech_envelope(audio_path, dur)
+
+  clip = VideoClip(
+      lambda t: render_story_frame(
+          data, t, dur, envelope, step, style, run_seed
+      ),
+      duration=dur,
+  )
   final_video = clip.set_audio(audio)
   try:
     final_video.write_videofile(
@@ -866,9 +982,11 @@ def post_reel(video_url: str, caption: str) -> None:
 
 
 def main() -> None:
-  data = get_reel_content()
+  run_seed = build_run_seed()
+  style = CHARACTER_STYLES[run_seed % len(CHARACTER_STYLES)]
+  data = get_reel_content(run_seed)
   asyncio.run(make_audio(data["voice"]))
-  make_video(data)
+  make_video(data, style=style, run_seed=run_seed)
   url = upload_to_github_release("reel.mp4")
   post_reel(url, data["caption"])
 
