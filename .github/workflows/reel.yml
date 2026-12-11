@@ -23,7 +23,8 @@ jobs:
       - name: Install system packages (FFmpeg & Fonts)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-devanagari
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
 
       - name: Install Python dependencies
         run: |
