@@ -1,10 +1,13 @@
 import asyncio
 import json
+import math
 import os
-import re
+import random
 import time
 import edge_tts
-from moviepy.editor import AudioFileClip, ColorClip, CompositeVideoClip, TextClip
+from moviepy.editor import AudioFileClip, VideoClip
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import requests
 
 
@@ -20,17 +23,60 @@ IG_USER_ID = get_secret("IG_USER_ID")
 IG_ACCESS_TOKEN = get_secret("IG_ACCESS_TOKEN")
 
 
+def load_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
+  font_paths = [
+      (
+          "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf"
+          if bold
+          else "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"
+      ),
+      (
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+          if bold
+          else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+      ),
+      "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+      "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+  ]
+  for path in font_paths:
+    if os.path.exists(path):
+      try:
+        return ImageFont.truetype(path, size=size)
+      except Exception:
+        continue
+  return ImageFont.load_default()
+
+
+def safe_text_size(
+    draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont
+) -> tuple[int, int]:
+  try:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+  except Exception:
+    w, h = draw.textsize(text, font=font)
+    return max(1, w), max(1, h)
+
+
 def get_reel_content() -> dict:
   url = (
       "https://generativelanguage.googleapis.com/v1beta/models/"
       f"gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
   )
   prompt = (
-      "Write a 20-second Instagram Reel script in Hinglish about tech, AI, or"
-      " cybersecurity. Return ONLY valid single-line JSON with keys: "
-      '"hook" (max 6 words), "voice" (40-50 words, no newlines), "caption"'
-      ' (short caption + 5 hashtags, no newlines). Do not use unescaped double'
-      " quotes inside values."
+      "Create a 22-second Instagram Reel story script in natural Hinglish"
+      " (with Hindi words in Devanagari where punchy, like '₹1,80,000 उधार...')"
+      " about business, tech, AI, scams, or cybersecurity.\n"
+      "Return ONLY valid single-line JSON with exact keys:\n"
+      '- "series_tag": short uppercase series tag like "ZORQEVIO FILES · Ep 1"\n'
+      '- "pill_cta": short CTA like "Comment DEMO -> free guide"\n'
+      '- "hook_main": punchy short hook max 5 words (e.g. "₹1,80,000 नुकसान...")\n'
+      '- "shop_label": short label max 3 words (e.g. "ZORQEVIO DESK")\n'
+      '- "badge_top": short uppercase tag 1-2 words (e.g. "ALERT" or "LOSS")\n'
+      '- "badge_main": short bold stat/value max 2 words (e.g. "₹1,80,000")\n'
+      '- "voice": 42-50 words engaging narration in Hinglish, no newlines\n'
+      '- "caption": short hook line + 3 bullet lines starting with ✅ +'
+      " callout + 5 hashtags, no unescaped double quotes"
   )
   payload = {
       "contents": [{"parts": [{"text": prompt}]}],
@@ -38,12 +84,12 @@ def get_reel_content() -> dict:
   }
 
   res = None
-  for attempt in range(4):
+  for attempt in range(5):
     try:
-      resp = requests.post(url, json=payload, timeout=30)
+      resp = requests.post(url, json=payload, timeout=35)
       res = resp.json()
     except Exception as exc:
-      if attempt == 3:
+      if attempt == 4:
         raise RuntimeError(f"Gemini request failed after retries: {exc}") from exc
       time.sleep(3 * (attempt + 1))
       continue
@@ -51,8 +97,10 @@ def get_reel_content() -> dict:
     if isinstance(res, dict) and "candidates" in res and res["candidates"]:
       break
 
-    err_code = res.get("error", {}).get("code") if isinstance(res, dict) else None
-    if err_code in (429, 500, 502, 503, 504) and attempt < 3:
+    err_code = (
+        res.get("error", {}).get("code") if isinstance(res, dict) else None
+    )
+    if err_code in (429, 500, 502, 503, 504) and attempt < 4:
       time.sleep(4 * (attempt + 1))
       continue
 
@@ -70,77 +118,269 @@ def get_reel_content() -> dict:
 
   json_str = raw_text[start:end]
   try:
-    return json.loads(json_str)
+    data = json.loads(json_str)
   except json.JSONDecodeError:
     cleaned = json_str.replace("\r\n", " ").replace("\n", " ")
-    try:
-      return json.loads(cleaned)
-    except json.JSONDecodeError as exc:
-      raise RuntimeError(
-          f"Invalid JSON returned by Gemini: {raw_text}"
-      ) from exc
+    data = json.loads(cleaned)
+
+  voice = str(data.get("voice", "")).strip()
+  if not voice:
+    voice = (
+        "Ek chhoti si galti se ₹1,80,000 ka नुकसान ho sakta hai. "
+        "Aaj hi apna security check aur backup complete karo taaki "
+        "tumhara data aur paisa dono safe rahein."
+    )
+
+  caption = str(data.get("caption", "")).strip()
+  if not caption:
+    caption = (
+        "Ek chhoti si laprwahi bada loss kara sakti hai!\n"
+        "✅ Strong passwords aur 2FA on rakho\n"
+        "✅ Suspicious links par click mat karo\n"
+        "✅ Regular backup zaroor lo\n"
+        "Comment GUIDE -> free checklist\n"
+        "#CyberSecurity #AI #TechTips #DigitalSafety #Zorqevio"
+    )
+
+  return {
+      "series_tag": str(data.get("series_tag", "ZORQEVIO FILES · Ep 1")).strip(),
+      "pill_cta": str(data.get("pill_cta", "Comment GUIDE -> free guide")).strip(),
+      "hook_main": str(data.get("hook_main", "₹1,80,000 नुकसान...")).strip(),
+      "shop_label": str(data.get("shop_label", "ZORQEVIO DESK")).strip(),
+      "badge_top": str(data.get("badge_top", "ALERT")).strip(),
+      "badge_main": str(data.get("badge_main", "₹1,80,000")).strip(),
+      "voice": voice,
+      "caption": caption,
+  }
 
 
 async def make_audio(text: str, path: str = "voice.mp3") -> None:
-  communicate = edge_tts.Communicate(text, "en-IN-PrabhatNeural")
+  communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
   await communicate.save(path)
 
 
-def build_text_clip(
-    text: str,
-    fontsize: int,
-    color: str,
-    size: tuple,
-    pos: tuple,
-    duration: float,
-) -> TextClip:
-  for font_name in ["DejaVu-Sans-Bold", "DejaVu-Sans", None]:
-    try:
-      kwargs = {
-          "fontsize": fontsize,
-          "color": color,
-          "size": size,
-          "method": "caption",
-      }
-      if font_name:
-        kwargs["font"] = font_name
-      return TextClip(text, **kwargs).set_position(pos).set_duration(duration)
-    except Exception:
-      continue
-  raise RuntimeError("Failed to create TextClip with ImageMagick")
+def render_story_frame(
+    data: dict, t: float, width: int = 1080, height: int = 1920
+) -> np.ndarray:
+  img = Image.new("RGB", (width, height), (24, 23, 19))
+
+  # Soft warm glow behind counter scene
+  glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+  ImageDraw.Draw(glow).ellipse((190, 760, 890, 1460), fill=(92, 62, 34, 65))
+  glow = glow.filter(ImageFilter.GaussianBlur(70))
+  img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
+
+  # Subtle floating particles
+  p_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+  pdraw = ImageDraw.Draw(p_layer)
+  rng = random.Random(42)
+  for idx in range(28):
+    px = rng.randint(60, width - 60)
+    py_base = rng.randint(120, height - 140)
+    py = int((py_base - t * (16 + (idx % 4) * 7)) % (height - 160)) + 80
+    r = 2 + (idx % 3)
+    alpha_val = 95 + (idx % 4) * 30
+    pdraw.ellipse(
+        (px - r, py - r, px + r, py + r), fill=(235, 200, 120, alpha_val)
+    )
+  img = Image.alpha_composite(img.convert("RGBA"), p_layer).convert("RGB")
+  draw = ImageDraw.Draw(img)
+
+  # Top progress bar
+  draw.rounded_rectangle(
+      (70, 125, width - 70, 134), radius=4, fill=(75, 72, 62)
+  )
+  progress_w = int(70 + (width - 140) * min(1.0, t / 20.0))
+  draw.rounded_rectangle(
+      (70, 125, max(85, progress_w), 134), radius=4, fill=(224, 214, 182)
+  )
+
+  tag_font = load_font(28, bold=True)
+  pill_font = load_font(34, bold=True)
+  hook_font = load_font(76, bold=True)
+  shop_font = load_font(34, bold=True)
+  badge_sm_font = load_font(30, bold=True)
+  badge_lg_font = load_font(54, bold=True)
+
+  # Story tag + series title
+  draw.rounded_rectangle((70, 165, 285, 212), radius=8, fill=(44, 41, 33))
+  draw.text((88, 173), "EXAMPLE STORY", font=tag_font, fill=(235, 224, 190))
+
+  series_str = data["series_tag"].upper()[:30]
+  stw, _ = safe_text_size(draw, series_str, tag_font)
+  draw.text(
+      (width - 70 - stw, 173),
+      series_str,
+      font=tag_font,
+      fill=(215, 205, 175),
+  )
+
+  # Top CTA pill bar
+  pill_text = data["pill_cta"][:40]
+  pw_txt, _ = safe_text_size(draw, pill_text, pill_font)
+  pw = min(width - 120, pw_txt + 72)
+  ph = 76
+  px0 = (width - pw) // 2
+  py0 = 242
+  draw.rounded_rectangle(
+      (px0, py0, px0 + pw, py0 + ph),
+      radius=ph // 2,
+      fill=(212, 192, 138),
+      outline=(240, 224, 176),
+      width=2,
+  )
+  draw.text(
+      (px0 + (pw - pw_txt) // 2, py0 + 16),
+      pill_text,
+      font=pill_font,
+      fill=(28, 25, 18),
+  )
+
+  # Main Hook line
+  hook_text = data["hook_main"][:32]
+  hw, _ = safe_text_size(draw, hook_text, hook_font)
+  bob = int(math.sin(t * 2.4) * 5)
+  draw.text(
+      (max(40, (width - hw) // 2), 365 + bob),
+      hook_text,
+      font=hook_font,
+      fill=(252, 250, 242),
+  )
+
+  # Illustrated shop / desk background panel
+  panel_x0, panel_y0, panel_x1, panel_y1 = 155, 620, 925, 1520
+  draw.rounded_rectangle(
+      (panel_x0, panel_y0, panel_x1, panel_y1),
+      radius=20,
+      fill=(58, 45, 34),
+      outline=(92, 74, 56),
+      width=3,
+  )
+
+  # Sign board
+  sign_text = data["shop_label"].upper()[:22]
+  sw_txt, _ = safe_text_size(draw, sign_text, shop_font)
+  sw = min(640, max(320, sw_txt + 64))
+  sx0 = (width - sw) // 2
+  draw.rounded_rectangle(
+      (sx0, 675, sx0 + sw, 742), radius=10, fill=(38, 86, 138)
+  )
+  draw.text(
+      (sx0 + (sw - sw_txt) // 2, 690),
+      sign_text,
+      font=shop_font,
+      fill=(245, 250, 255),
+  )
+
+  # Shelves & items
+  box_colors = [
+      (188, 146, 104),
+      (225, 225, 225),
+      (176, 134, 94),
+      (235, 185, 55),
+      (65, 125, 205),
+  ]
+  for shelf_y in (820, 935):
+    draw.rectangle((210, shelf_y, 870, shelf_y + 14), fill=(116, 84, 56))
+    for i in range(5):
+      bx = 240 + i * 125
+      draw.rounded_rectangle(
+          (bx, shelf_y - 68, bx + 86, shelf_y),
+          radius=6,
+          fill=box_colors[i % len(box_colors)],
+      )
+
+  # Illustrated character behind counter
+  char_bob = int(math.sin(t * 2.0) * 4)
+  cx = width // 2 + 35
+  cy = 965 + char_bob
+
+  draw.pieslice(
+      (cx - 145, cy + 75, cx + 145, cy + 320),
+      180,
+      360,
+      fill=(242, 244, 248),
+  )
+  draw.polygon(
+      [(cx - 48, cy + 92), (cx + 48, cy + 92), (cx, cy + 205)],
+      fill=(42, 86, 148),
+  )
+  draw.rectangle((cx - 28, cy + 45, cx + 28, cy + 98), fill=(214, 152, 112))
+  draw.ellipse((cx - 82, cy - 82, cx + 82, cy + 68), fill=(224, 162, 120))
+  draw.pieslice(
+      (cx - 84, cy - 88, cx + 84, cy - 18), 180, 360, fill=(32, 28, 26)
+  )
+  draw.ellipse((cx - 34, cy + 12, cx + 34, cy + 30), fill=(32, 28, 26))
+  draw.ellipse((cx - 42, cy - 22, cx - 22, cy - 2), fill=(25, 22, 20))
+  draw.ellipse((cx + 22, cy - 22, cx + 42, cy - 2), fill=(25, 22, 20))
+  draw.line((cx - 48, cy - 34, cx - 18, cy - 30), fill=(32, 28, 26), width=5)
+  draw.line((cx + 18, cy - 30, cx + 48, cy - 34), fill=(32, 28, 26), width=5)
+
+  # Foreground counter
+  draw.rectangle((185, 1140, 895, 1175), fill=(154, 110, 68))
+  draw.rectangle((205, 1175, 875, 1495), fill=(118, 82, 48))
+  for p in range(4):
+    px = 232 + p * 162
+    draw.rectangle(
+        (px, 1205, px + 126, 1465),
+        outline=(92, 62, 35),
+        width=4,
+        fill=(108, 74, 42),
+    )
+
+  # Tilted callout card on the left
+  card = Image.new("RGBA", (470, 210), (0, 0, 0, 0))
+  cdraw = ImageDraw.Draw(card)
+  cdraw.rounded_rectangle(
+      (10, 10, 460, 200),
+      radius=22,
+      fill=(218, 82, 52, 255),
+      outline=(255, 175, 145, 220),
+      width=3,
+  )
+  top_txt = data["badge_top"].upper()[:18]
+  main_txt = data["badge_main"][:15]
+  tbw, _ = safe_text_size(cdraw, top_txt, badge_sm_font)
+  mbw, _ = safe_text_size(cdraw, main_txt, badge_lg_font)
+  cdraw.text(
+      ((470 - tbw) // 2, 28),
+      top_txt,
+      font=badge_sm_font,
+      fill=(255, 235, 225),
+  )
+  cdraw.text(
+      ((470 - mbw) // 2, 82),
+      main_txt,
+      font=badge_lg_font,
+      fill=(255, 255, 255),
+  )
+
+  angle = -7.5 + math.sin(t * 2.2) * 1.5
+  rotated_card = card.rotate(angle, resample=Image.BICUBIC, expand=True)
+  base_rgba = img.convert("RGBA")
+  base_rgba.alpha_composite(rotated_card, (120, 880 + bob))
+  return base_rgba.convert("RGB")
 
 
 def make_video(
-    hook: str,
-    voice: str,
+    data: dict,
     audio_path: str = "voice.mp3",
     out_path: str = "reel.mp4",
 ) -> None:
   audio = AudioFileClip(audio_path)
-  dur = audio.duration + 0.4
-
-  bg = ColorClip(size=(1080, 1920), color=(15, 23, 42), duration=dur)
-  hook_txt = build_text_clip(
-      text=hook.upper(),
-      fontsize=64,
-      color="#38BDF8",
-      size=(920, None),
-      pos=("center", 320),
-      duration=dur,
-  )
-  body_txt = build_text_clip(
-      text=voice,
-      fontsize=48,
-      color="white",
-      size=(900, None),
-      pos=("center", 760),
-      duration=dur,
-  )
-
-  final_video = CompositeVideoClip([bg, hook_txt, body_txt]).set_audio(audio)
+  dur = max(4.0, audio.duration + 0.5)
+  clip = VideoClip(lambda t: render_story_frame(data, t), duration=dur)
+  final_video = clip.set_audio(audio)
   final_video.write_videofile(
-      out_path, fps=24, codec="libx264", audio_codec="aac"
+      out_path,
+      fps=24,
+      codec="libx264",
+      audio_codec="aac",
+      logger=None,
   )
+  audio.close()
+  clip.close()
+  final_video.close()
 
 
 def upload_to_github_release(path: str = "reel.mp4") -> str:
@@ -214,57 +454,6 @@ def upload_to_github_release(path: str = "reel.mp4") -> str:
   return download_url
 
 
-def upload_video_free(path: str = "reel.mp4") -> str:
-  errors = []
-
-  try:
-    return upload_to_github_release(path)
-  except Exception as exc:
-    errors.append(f"GH Release: {exc}")
-
-  headers = {
-      "User-Agent": (
-          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-          "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-      ),
-  }
-
-  try:
-    with open(path, "rb") as f:
-      res = requests.post(
-          "https://tmpfiles.org/api/v1/upload",
-          files={"file": ("reel.mp4", f, "video/mp4")},
-          headers=headers,
-          timeout=60,
-      )
-    if res.status_code == 200:
-      page_url = res.json().get("data", {}).get("url", "")
-      if page_url:
-        direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/", 1)
-        if direct_url.startswith("https://"):
-          return direct_url
-    errors.append(f"tmpfiles ({res.status_code}): {res.text[:150]}")
-  except Exception as exc:
-    errors.append(f"tmpfiles exc: {exc}")
-
-  try:
-    with open(path, "rb") as f:
-      res = requests.put(
-          "https://bashupload.com/reel.mp4",
-          data=f,
-          headers=headers,
-          timeout=60,
-      )
-    match = re.search(r"https://bashupload\.com/reel\.mp4\S*", res.text)
-    if res.status_code == 200 and match:
-      return match.group(0).strip()
-    errors.append(f"bashupload ({res.status_code}): {res.text[:150]}")
-  except Exception as exc:
-    errors.append(f"bashupload exc: {exc}")
-
-  raise RuntimeError("Video upload failed -> " + " | ".join(errors))
-
-
 def post_reel(video_url: str, caption: str) -> None:
   api = f"https://graph.facebook.com/v21.0/{IG_USER_ID}"
 
@@ -276,6 +465,7 @@ def post_reel(video_url: str, caption: str) -> None:
           "caption": caption,
           "access_token": IG_ACCESS_TOKEN,
       },
+      timeout=60,
   ).json()
 
   if "id" not in create_res:
@@ -283,11 +473,12 @@ def post_reel(video_url: str, caption: str) -> None:
 
   container_id = create_res["id"]
 
-  for _ in range(20):
+  for _ in range(24):
     time.sleep(10)
     status_res = requests.get(
         f"https://graph.facebook.com/v21.0/{container_id}",
         params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN},
+        timeout=30,
     ).json()
     status = status_res.get("status_code")
     if status == "FINISHED":
@@ -298,6 +489,7 @@ def post_reel(video_url: str, caption: str) -> None:
   publish_res = requests.post(
       f"{api}/media_publish",
       data={"creation_id": container_id, "access_token": IG_ACCESS_TOKEN},
+      timeout=60,
   ).json()
 
   if "id" not in publish_res:
@@ -309,8 +501,8 @@ def post_reel(video_url: str, caption: str) -> None:
 def main() -> None:
   data = get_reel_content()
   asyncio.run(make_audio(data["voice"]))
-  make_video(data["hook"], data["voice"])
-  url = upload_video_free("reel.mp4")
+  make_video(data)
+  url = upload_to_github_release("reel.mp4")
   post_reel(url, data["caption"])
 
 
