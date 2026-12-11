@@ -1,3 +1,4 @@
+
 name: Daily Reel
 
 on:
@@ -5,36 +6,77 @@ on:
     - cron: "30 13 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   run:
+    name: Generate and Publish Instagram Reel
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 15
 
     steps:
+      # Step 1: Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Step 2: Setup Python
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - name: Install system packages (FFmpeg & Fonts)
+      # Step 3: Install FFmpeg and fonts
+      - name: Install system packages
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
+          sudo apt-get install -y -qq --no-install-recommends \
+            ffmpeg \
+            fonts-dejavu-core \
+            fonts-noto-core
+          sudo apt-get install -y -qq --no-install-recommends \
+            fonts-noto-devanagari || true
 
+      # Step 4: Install Python dependencies
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip wheel
-          pip install --prefer-binary --timeout 60 edge-tts gTTS "moviepy==1.0.3" "Pillow>=9.5.0,<11.0" "numpy>=1.24.0,<2.0" requests
+          pip install --prefer-binary --timeout 60 \
+            edge-tts \
+            gTTS \
+            "moviepy==1.0.3" \
+            "Pillow>=9.5.0,<11.0" \
+            "numpy>=1.24.0,<2.0" \
+            requests
 
+      # Step 5: Check required secrets
+      - name: Validate required secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          test -n "$GEMINI_API_KEY" || (echo "GEMINI_API_KEY is missing" && exit 1)
+          test -n "$IG_USER_ID" || (echo "IG_USER_ID is missing" && exit 1)
+          test -n "$IG_ACCESS_TOKEN" || (echo "IG_ACCESS_TOKEN is missing" && exit 1)
+          echo "All required secrets are configured."
+
+      # Step 6: Generate and publish Reel
       - name: Run Reel Generator & Publisher
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-        run: python main.py
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -u main.py
+
+      # Step 7: Completion message
+      - name: Workflow completed
+        if: success()
+        run: echo "Reel automation script completed successfully."
